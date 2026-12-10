@@ -101,6 +101,10 @@ class SoftImsRegistrationImpl(
                 }
             }
 
+            // Mirror IMS registration into WLAN NetworkService + QNS so ServiceStateTracker
+            // reports DATA_IN_SERVICE (IWLAN) even when cellular is blocked or powered off.
+            IwlanServiceStateBridge.setSlotRegistered(slotId, true)
+
             val effectiveNumber = associatedNumber
             if (!effectiveNumber.isNullOrBlank() && (prevState != RegState.REGISTERED || prevNum != effectiveNumber)) {
                 val resolvedSip = sipUri?.takeIf { it.startsWith("sip:", ignoreCase = true) }
@@ -125,6 +129,7 @@ class SoftImsRegistrationImpl(
         forceNotify: Boolean = false
     ) {
         runSerialized {
+            IwlanServiceStateBridge.setSlotRegistered(slotId, false)
             if (state == RegState.IDLE && !forceNotify) {
                 return@runSerialized
             }
@@ -143,6 +148,7 @@ class SoftImsRegistrationImpl(
      * Synchronous deregister used during service teardown right before the executor shuts down.
      */
     fun forceDeregisterImmediate(reasonCode: Int, msg: String) {
+        IwlanServiceStateBridge.setSlotRegistered(slotId, false)
         if (state == RegState.IDLE) return
         state = RegState.IDLE
         currentTech = REGISTRATION_TECH_NONE

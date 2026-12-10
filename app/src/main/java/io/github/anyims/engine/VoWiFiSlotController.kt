@@ -969,7 +969,8 @@ class VoWiFiSlotController(
                     onRegistrationLost = { reason ->
                         onActiveTransportDropped(myGen, "SIP registration lost: $reason")
                     },
-                    useExternalKeepaliveScheduling = true
+                    useExternalKeepaliveScheduling = true,
+                    appContext = appContext
                 )
 
                 val regOk = sip.register()

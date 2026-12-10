@@ -13,6 +13,7 @@ import android.telephony.ims.stub.ImsCallSessionImplBase
 import io.github.anyims.engine.CallSessionStateMachine
 import io.github.anyims.engine.CallTransportBridge
 import io.github.anyims.engine.SipReasonMapper
+import io.github.anyims.media.CallAudioRoutePolicy
 import io.github.anyims.util.AnyImsLog
 import java.util.UUID
 import java.util.concurrent.Executor
@@ -102,6 +103,7 @@ class SoftImsCallSessionImpl(
         activeProfile.setCallExtraInt(ImsCallProfile.EXTRA_CALL_NETWORK_TYPE, 18)
 
         safeNotify { targetListener?.callSessionInitiating(activeProfile) }
+        postIfAlive(0) { onApplyAudioHandler() }
         postIfAlive(100) { onApplyAudioHandler() }
 
         val bridge = callBridge
@@ -307,7 +309,10 @@ class SoftImsCallSessionImpl(
                 try { bridge.setCallHold(cid, false) } catch (_: Throwable) {}
             }
         }
+        onApplyAudioHandler()
         safeNotify { targetListener?.callSessionResumed(callProfile) }
+        postIfAlive(100) { onApplyAudioHandler() }
+        postIfAlive(300) { logSystemAudioMode("after-resume-300ms") }
     }
 
     override fun setMute(muted: Boolean) {
@@ -374,19 +379,23 @@ class SoftImsCallSessionImpl(
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun logSystemAudioMode(phase: String) {
         if (sm.isTerminated()) return
         try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val modeStr = when (am.mode) {
-                AudioManager.MODE_NORMAL -> "MODE_NORMAL(0)"
-                AudioManager.MODE_RINGTONE -> "MODE_RINGTONE(1)"
-                AudioManager.MODE_IN_CALL -> "MODE_IN_CALL(2)"
-                AudioManager.MODE_IN_COMMUNICATION -> "MODE_IN_COMMUNICATION(3)"
-                else -> "MODE(${am.mode})"
+            val modeStr = CallAudioRoutePolicy.audioModeName(am.mode)
+            val commDev = try {
+                am.communicationDevice?.let {
+                    val name = it.productName?.toString().orEmpty()
+                    "${CallAudioRoutePolicy.deviceTypeName(it.type)}[id=${it.id}${if (name.isNotBlank()) ",$name" else ""}]"
+                } ?: "null"
+            } catch (_: Throwable) {
+                "err"
             }
-            val commDev = am.communicationDevice?.let { "${it.type}/${it.productName}" } ?: "null"
-            AnyImsLog.i("Call[s$slotId/$id]", "AudioState[$phase]: mode=$modeStr, commDevice=$commDev")
+            val scoOn = try { am.isBluetoothScoOn } catch (_: Throwable) { false }
+            val spkOn = try { am.isSpeakerphoneOn } catch (_: Throwable) { false }
+            AnyImsLog.i("Call[s$slotId/$id]", "AudioState[$phase]: mode=$modeStr, commDevice=$commDev, sco=$scoOn, spk=$spkOn")
         } catch (t: Throwable) {
             AnyImsLog.w("Call[s$slotId/$id]", "AudioState[$phase] query failed: ${t.message}")
         }

@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -84,6 +85,36 @@
                 android:value="true" />
             <intent-filter>
                 <action android:name="android.telephony.ims.ImsService" />
+            </intent-filter>
+        </service>
+
+        <!--
+            Standard Android WLAN NetworkService bound per-slot via CarrierConfig
+            (carrier_network_service_wlan_{package,class}_override_string) so ServiceStateTracker
+            receives IWLAN PS IN_SERVICE when cellular is blocked or powered off.
+        -->
+        <service
+            android:name=".ims.AnyImsNetworkService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELEPHONY_NETWORK_SERVICE">
+            <intent-filter>
+                <action android:name="android.telephony.NetworkService" />
+            </intent-filter>
+        </service>
+
+        <!--
+            Standard Android QualifiedNetworksService bound per-slot via CarrierConfig
+            (carrier_qualified_networks_service_{package,class}_override_string) so
+            AccessNetworksManager.isAnyApnOnIwlan() is true while AnyIMS VoWiFi is registered.
+        -->
+        <service
+            android:name=".ims.AnyImsQualifiedNetworksService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELEPHONY_DATA_SERVICE">
+            <intent-filter>
+                <action android:name="android.telephony.data.QualifiedNetworksService" />
             </intent-filter>
         </service>
 

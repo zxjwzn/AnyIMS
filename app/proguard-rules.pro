@@ -34,6 +34,12 @@
 # Suppress R8 warnings for compileOnly @SystemApi stubs & reflection-invoked framework APIs
 -dontwarn android.telephony.ims.**
 -dontwarn android.telephony.TelephonyCallback**
+-dontwarn android.telephony.NetworkService
+-dontwarn android.telephony.NetworkService$**
+-dontwarn android.telephony.NetworkServiceCallback
+-dontwarn android.telephony.NetworkRegistrationInfo$Builder
+-dontwarn android.telephony.data.QualifiedNetworksService
+-dontwarn android.telephony.data.QualifiedNetworksService$**
 -dontwarn android.telephony.CarrierConfigManager
 -dontwarn android.content.pm.ApplicationInfo
 

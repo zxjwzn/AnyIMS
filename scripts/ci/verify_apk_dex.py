@@ -16,6 +16,8 @@ REQUIRED_RELEASE_COMPONENTS = [
     "Lio/github/anyims/ui/SlotDetailActivity;",
     "Lio/github/anyims/ui/SimProfilesActivity;",
     "Lio/github/anyims/ims/AnyImsService;",
+    "Lio/github/anyims/ims/AnyImsNetworkService;",
+    "Lio/github/anyims/ims/AnyImsQualifiedNetworksService;",
     "Lio/github/anyims/engine/BootReceiver;",
     "Lio/github/anyims/engine/VoWiFiAlarmReceiver;",
     "Lio/github/anyims/net/StandbyNetworkWakeReceiver;",

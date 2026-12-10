@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.PersistableBundle
 import android.telephony.CarrierConfigManager
 import android.telephony.SubscriptionManager
+import io.github.anyims.ims.IwlanServiceStateBridge
 import io.github.anyims.util.AnyImsLog
 
 /**
@@ -14,8 +15,49 @@ import io.github.anyims.util.AnyImsLog
 object CarrierConfigHelper {
     private const val TAG = "CarrierCfg"
 
+    // @SystemApi CarrierConfigManager keys (exact AOSP string values verified across A14–A16).
+    const val KEY_CARRIER_NETWORK_SERVICE_WLAN_PACKAGE_OVERRIDE =
+        "carrier_network_service_wlan_package_override_string"
+    const val KEY_CARRIER_NETWORK_SERVICE_WLAN_CLASS_OVERRIDE =
+        "carrier_network_service_wlan_class_override_string"
+    const val KEY_CARRIER_QUALIFIED_NETWORKS_SERVICE_PACKAGE_OVERRIDE =
+        "carrier_qualified_networks_service_package_override_string"
+    const val KEY_CARRIER_QUALIFIED_NETWORKS_SERVICE_CLASS_OVERRIDE =
+        "carrier_qualified_networks_service_class_override_string"
+
+    const val ANYIMS_NETWORK_SERVICE_CLASS: String = "io.github.anyims.ims.AnyImsNetworkService"
+    const val ANYIMS_QUALIFIED_NETWORKS_SERVICE_CLASS: String =
+        "io.github.anyims.ims.AnyImsQualifiedNetworksService"
+
+    /**
+     * Pure helper returning the package/class service override entries applied when VoWiFi is
+     * enabled for a slot. Exposed for JVM unit tests without requiring Android framework classes.
+     */
+    internal fun buildServiceOverrideEntries(
+        packageName: String,
+        enableOverride: Boolean
+    ): Map<String, String>? {
+        if (!enableOverride) return null
+        return linkedMapOf(
+            CarrierConfigManager.KEY_CONFIG_IMS_MMTEL_PACKAGE_OVERRIDE_STRING to packageName,
+            // Override BOTH package and class for WLAN NetworkService & QualifiedNetworksService:
+            // OEM framework-res overlays may populate config_*_class, which would otherwise fail
+            // ComponentName(packageName, stockClassName) binding if only package were overridden.
+            KEY_CARRIER_NETWORK_SERVICE_WLAN_PACKAGE_OVERRIDE to packageName,
+            KEY_CARRIER_NETWORK_SERVICE_WLAN_CLASS_OVERRIDE to ANYIMS_NETWORK_SERVICE_CLASS,
+            KEY_CARRIER_QUALIFIED_NETWORKS_SERVICE_PACKAGE_OVERRIDE to packageName,
+            KEY_CARRIER_QUALIFIED_NETWORKS_SERVICE_CLASS_OVERRIDE to ANYIMS_QUALIFIED_NETWORKS_SERVICE_CLASS
+        )
+    }
+
     @SuppressLint("MissingPermission")
     fun applyForSlot(context: Context, slotId: Int, enableOverride: Boolean): Boolean {
+        if (!enableOverride) {
+            // Proactively clear IWLAN registration state before releasing CarrierConfig so
+            // ServiceState reverts immediately even prior to async service unbind.
+            IwlanServiceStateBridge.setSlotRegistered(slotId, false)
+        }
+
         val subMgr = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
         val ccm = context.getSystemService(Context.CARRIER_CONFIG_SERVICE) as? CarrierConfigManager
         if (subMgr == null || ccm == null) {
@@ -30,12 +72,12 @@ object CarrierConfigHelper {
         }
         val subId = subInfo.subscriptionId
 
-        val overrides: PersistableBundle? = if (enableOverride) {
+        val serviceOverrides = buildServiceOverrideEntries(context.packageName, enableOverride)
+        val overrides: PersistableBundle? = if (serviceOverrides != null) {
             PersistableBundle().apply {
-                putString(
-                    CarrierConfigManager.KEY_CONFIG_IMS_MMTEL_PACKAGE_OVERRIDE_STRING,
-                    context.packageName
-                )
+                for ((key, value) in serviceOverrides) {
+                    putString(key, value)
+                }
                 putBoolean(CarrierConfigManager.KEY_CARRIER_WFC_IMS_AVAILABLE_BOOL, true)
                 putBoolean(CarrierConfigManager.KEY_CARRIER_DEFAULT_WFC_IMS_ENABLED_BOOL, true)
                 putBoolean("carrier_default_wfc_ims_roaming_enabled_bool", true)

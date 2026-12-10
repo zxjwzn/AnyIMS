@@ -177,6 +177,7 @@ if [ -f "$PRIV_APK" ]; then
     fi
     pm grant "$PKG" android.permission.READ_PHONE_STATE >/dev/null 2>&1
     pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1
+    pm grant "$PKG" android.permission.BLUETOOTH_CONNECT >/dev/null 2>&1
 fi
 
 # Allow MIUI/HyperOS auto-start (OP 10008) so BOOT_COMPLETED & standby PendingIntent wakes

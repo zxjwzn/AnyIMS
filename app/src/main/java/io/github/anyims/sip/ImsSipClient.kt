@@ -1,5 +1,6 @@
 package io.github.anyims.sip
 
+import android.content.Context
 import io.github.anyims.ike.IkeCrypto
 import io.github.anyims.media.RtpAudioEngine
 import io.github.anyims.media.SdpCodec
@@ -34,7 +35,8 @@ class ImsSipClient(
     private val onMoRpReport: (rpMr: Int, ok: Boolean, rpCause: Int) -> Unit,
     private val callListener: CallBridgeListener,
     private val onRegistrationLost: (reason: String) -> Unit,
-    private val useExternalKeepaliveScheduling: Boolean = false
+    private val useExternalKeepaliveScheduling: Boolean = false,
+    private val appContext: Context? = null
 ) : Closeable {
 
     enum class CallState { IDLE, OUTGOING_DIALING, OUTGOING_RINGING, INCOMING_RINGING, ACTIVE }
@@ -490,7 +492,7 @@ class ImsSipClient(
                 inviteBranch = branch,
                 localRtpPort = localRtpPort,
                 state = CallState.OUTGOING_DIALING,
-                rtpEngine = RtpAudioEngine(tunnel, localRtpPort, log)
+                rtpEngine = RtpAudioEngine(tunnel, localRtpPort, log, appContext)
             )
             activeDialog = dlg
 
@@ -508,7 +510,7 @@ class ImsSipClient(
             val invMsg = dlg.incomingInviteMsg ?: return false
             val remoteOffer = dlg.parsedRemoteOffer
 
-            val engine = RtpAudioEngine(tunnel, dlg.localRtpPort, log)
+            val engine = RtpAudioEngine(tunnel, dlg.localRtpPort, log, appContext)
             dlg.rtpEngine = engine
 
             val answerSdp = if (remoteOffer?.chosenCodec != null) {
@@ -713,52 +715,50 @@ class ImsSipClient(
                 val prackCseq = cseqCounter.incrementAndGet()
                 sendSipOneWay(buildInDialogRequest(dlg, "PRACK", prackCseq, extraHeaders = listOf("RAck: $rseq ${dlg.inviteCseq} INVITE")))
             }
-            if (sdpText != null) {
-                startRtpFromRemoteSdp(dlg, sdpText)
-                val requireHdrs = msg.allHeaders("Require").joinToString(",")
-                if (requireHdrs.contains("precondition", ignoreCase = true) && !dlg.preconditionsConfirmed) {
-                    val parsed = SdpCodec.parseRemoteSdp(sdpText)
-                    if (parsed != null && parsed.hasPreconditions) {
-                        val updateSdp = synchronized(callLock) {
-                            if (dlg.preconditionsConfirmed) {
-                                null
-                            } else {
-                                dlg.preconditionsConfirmed = true
-                                dlg.sdpSessionVer++
-                                if (parsed.chosenCodec != null) {
-                                    SdpCodec.buildAnswer(
-                                        tunnel.localIpText,
-                                        dlg.localRtpPort,
-                                        tunnel.isIpv6,
-                                        parsed,
-                                        "sendrecv",
-                                        dlg.sdpSessionId,
-                                        dlg.sdpSessionVer
-                                    )
-                                } else {
-                                    SdpCodec.buildOffer(
-                                        tunnel.localIpText,
-                                        dlg.localRtpPort,
-                                        tunnel.isIpv6,
-                                        "sendrecv",
-                                        dlg.sdpSessionId,
-                                        dlg.sdpSessionVer,
-                                        includePreconditions = true
-                                    )
-                                }
-                            }
-                        }
-                        if (updateSdp != null) {
-                            val updateCseq = cseqCounter.incrementAndGet()
-                            log(">>> Sending QoS precondition UPDATE (callId=${dlg.callId}, CSeq=$updateCseq)")
-                            sendSipOneWay(buildInDialogRequest(dlg, "UPDATE", updateCseq, sdpBody = updateSdp))
-                        }
-                    }
-                }
-            }
+            val parsed = if (sdpText != null) prepareRemoteSdp(dlg, sdpText) else null
             if (code == 180 || (code == 183 && dlg.state == CallState.OUTGOING_DIALING)) {
                 dlg.state = CallState.OUTGOING_RINGING
                 callListener.onOutgoingProgressing(dlg.callId, dlg.codecName)
+            }
+            if (parsed != null) {
+                startRtpWithParsedSdp(dlg, parsed)
+                val requireHdrs = msg.allHeaders("Require").joinToString(",")
+                if (requireHdrs.contains("precondition", ignoreCase = true) && !dlg.preconditionsConfirmed && parsed.hasPreconditions) {
+                    val updateSdp = synchronized(callLock) {
+                        if (dlg.preconditionsConfirmed) {
+                            null
+                        } else {
+                            dlg.preconditionsConfirmed = true
+                            dlg.sdpSessionVer++
+                            if (parsed.chosenCodec != null) {
+                                SdpCodec.buildAnswer(
+                                    tunnel.localIpText,
+                                    dlg.localRtpPort,
+                                    tunnel.isIpv6,
+                                    parsed,
+                                    "sendrecv",
+                                    dlg.sdpSessionId,
+                                    dlg.sdpSessionVer
+                                )
+                            } else {
+                                SdpCodec.buildOffer(
+                                    tunnel.localIpText,
+                                    dlg.localRtpPort,
+                                    tunnel.isIpv6,
+                                    "sendrecv",
+                                    dlg.sdpSessionId,
+                                    dlg.sdpSessionVer,
+                                    includePreconditions = true
+                                )
+                            }
+                        }
+                    }
+                    if (updateSdp != null) {
+                        val updateCseq = cseqCounter.incrementAndGet()
+                        log(">>> Sending QoS precondition UPDATE (callId=${dlg.callId}, CSeq=$updateCseq)")
+                        sendSipOneWay(buildInDialogRequest(dlg, "UPDATE", updateCseq, sdpBody = updateSdp))
+                    }
+                }
             }
             return
         }
@@ -771,9 +771,14 @@ class ImsSipClient(
                 if (dlg.startedAtMs == 0L) dlg.startedAtMs = System.currentTimeMillis()
                 first
             }
-            if (sdpText != null) startRtpFromRemoteSdp(dlg, sdpText)
+            val parsed = if (sdpText != null) prepareRemoteSdp(dlg, sdpText) else null
             if (newlyConnected) {
                 callListener.onCallConnected(dlg.callId, dlg.codecName)
+            }
+            if (parsed != null) {
+                startRtpWithParsedSdp(dlg, parsed)
+            } else if (newlyConnected) {
+                dlg.rtpEngine?.refreshAudioRoute("call-connected")
             }
             return
         }
@@ -797,11 +802,17 @@ class ImsSipClient(
         }
     }
 
-    private fun startRtpFromRemoteSdp(dlg: CallDialog, sdpText: String) {
-        val parsed = SdpCodec.parseRemoteSdp(sdpText) ?: return
+    private fun prepareRemoteSdp(dlg: CallDialog, sdpText: String): SdpCodec.ParsedSdp? {
+        val parsed = SdpCodec.parseRemoteSdp(sdpText) ?: return null
+        parsed.chosenCodec?.let { chosen ->
+            dlg.parsedRemoteOffer = parsed
+            dlg.codecName = chosen.type.displayName
+        }
+        return parsed
+    }
+
+    private fun startRtpWithParsedSdp(dlg: CallDialog, parsed: SdpCodec.ParsedSdp) {
         val chosen = parsed.chosenCodec ?: return
-        dlg.parsedRemoteOffer = parsed
-        dlg.codecName = chosen.type.displayName
         try {
             dlg.rtpEngine?.startOrUpdate(SdpCodec.resolveMediaAddress(parsed.remoteIp), parsed.remotePort, chosen)
         } catch (e: Throwable) {

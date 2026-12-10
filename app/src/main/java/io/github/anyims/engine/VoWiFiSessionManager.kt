@@ -7,6 +7,7 @@ import android.telephony.ims.stub.ImsRegistrationImplBase
 import io.github.anyims.config.AnyImsConfigStore
 import io.github.anyims.config.SimCardConfig
 import io.github.anyims.ims.AnyImsService
+import io.github.anyims.ims.IwlanServiceStateBridge
 import io.github.anyims.net.CarrierEpdgSupportChecker
 import io.github.anyims.net.DozeKeepaliveManager
 import io.github.anyims.net.NetworkEnvironmentMonitor
@@ -69,6 +70,9 @@ object VoWiFiSessionManager {
                 syncStandbyNetworkWake(ctx, snapshot)
             }
             CellularSearchController.addListener { snapshot ->
+                if (snapshot.state.isActivelyBlocked) {
+                    IwlanServiceStateBridge.republishIfRegistered(snapshot.slotId)
+                }
                 controllers[snapshot.slotId]?.onCellularBlockChanged(snapshot)
             }
             AnyImsLog.i(TAG, "VoWiFiSessionManager initialized")
