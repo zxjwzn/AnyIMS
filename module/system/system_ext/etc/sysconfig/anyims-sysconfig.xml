@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<config>
+    <!-- Allow AnyIMS background VoWiFi tunnel / SIP registration to survive Doze -->
+    <allow-in-power-save package="io.github.anyims" />
+    <!-- Allow AnyIMS (signed with its own open-source key) to access @SystemApi IMS & CarrierConfig APIs -->
+    <hidden-api-whitelisted-app package="io.github.anyims" />
+</config>

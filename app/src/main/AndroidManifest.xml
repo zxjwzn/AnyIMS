@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Normal / Runtime permissions -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Privileged permissions (ALL whitelisted in privapp-permissions-io.github.anyims.xml) -->
+    <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_PRECISE_PHONE_STATE" />
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
+    <application
+        android:name=".ui.AnyImsApp"
+        android:allowBackup="false"
+        android:directBootAware="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AnyIMS">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:directBootAware="true"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.SlotDetailActivity"
+            android:directBootAware="true"
+            android:exported="false"
+            android:parentActivityName=".ui.MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.SimProfilesActivity"
+            android:directBootAware="true"
+            android:exported="false"
+            android:parentActivityName=".ui.MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!--
+            Standard Android ImsService entry point.
+            IMPORTANT: Deliberately declares ONLY MMTEL_FEATURE (NOT EMERGENCY_MMTEL_FEATURE),
+            so Emergency calls remain handled by the vendor hardware ImsService / CS domain.
+        -->
+        <service
+            android:name=".ims.AnyImsService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_IMS_SERVICE">
+            <meta-data
+                android:name="android.telephony.ims.MMTEL_FEATURE"
+                android:value="true" />
+            <intent-filter>
+                <action android:name="android.telephony.ims.ImsService" />
+            </intent-filter>
+        </service>
+
+        <!-- Control & diagnostic receiver (protected by MODIFY_PHONE_STATE; callable by self or root) -->
+        <receiver
+            android:name=".poc.PocControlReceiver"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.MODIFY_PHONE_STATE">
+            <intent-filter>
+                <action android:name="io.github.anyims.ACTION_STATUS" />
+                <action android:name="io.github.anyims.ACTION_ENABLE_VOWIFI" />
+                <action android:name="io.github.anyims.ACTION_DISABLE_VOWIFI" />
+                <action android:name="io.github.anyims.ACTION_RECONNECT" />
+                <action android:name="io.github.anyims.ACTION_SET_CONFIG" />
+                <action android:name="io.github.anyims.ACTION_BOOT_RESTORE" />
+                <action android:name="io.github.anyims.ACTION_SET_CELLULAR_BLOCK" />
+                <action android:name="io.github.anyims.ACTION_RESTORE_ALL_CELLULAR" />
+                <action android:name="io.github.anyims.ACTION_REGISTER" />
+                <action android:name="io.github.anyims.ACTION_DEREGISTER" />
+                <action android:name="io.github.anyims.ACTION_INJECT_SMS" />
+                <action android:name="io.github.anyims.ACTION_INJECT_CALL" />
+                <action android:name="io.github.anyims.ACTION_PROBE_SIM" />
+                <action android:name="io.github.anyims.ACTION_APPLY_CARRIER_CONFIG" />
+                <action android:name="io.github.anyims.ACTION_SET_AUDIO_HANDLER" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Auto-restore user-enabled VoWiFi slots on reboot -->
+        <receiver
+            android:name=".engine.BootReceiver"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Doze-safe AlarmManager receiver for ESP NAT-T / SIP TCP keepalives and SIP Re-REGISTER -->
+        <receiver
+            android:name=".engine.VoWiFiAlarmReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
+        <!-- Persistent ConnectivityManager PendingIntent receiver to wake standby slots on network arrival -->
+        <receiver
+            android:name=".net.StandbyNetworkWakeReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
+    </application>
+</manifest>

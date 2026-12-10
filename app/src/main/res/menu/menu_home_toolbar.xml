@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_sim_profiles"
+        android:icon="@drawable/ic_sim"
+        android:title="@string/sim_profiles_title"
+        app:iconTint="?attr/colorOnSurface"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_refresh_status"
+        android:icon="@drawable/ic_refresh"
+        android:title="@string/action_refresh"
+        app:iconTint="?attr/colorOnSurface"
+        app:showAsAction="ifRoom" />
+</menu>

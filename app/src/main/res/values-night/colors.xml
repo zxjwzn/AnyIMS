@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Dark Color Tokens -->
+    <color name="md_theme_primary">#A8C7FA</color>
+    <color name="md_theme_onPrimary">#062E6F</color>
+    <color name="md_theme_primaryContainer">#0842A0</color>
+    <color name="md_theme_onPrimaryContainer">#D3E3FD</color>
+
+    <color name="md_theme_secondary">#4FD8EB</color>
+    <color name="md_theme_onSecondary">#00363D</color>
+    <color name="md_theme_secondaryContainer">#004F58</color>
+    <color name="md_theme_onSecondaryContainer">#97F0FF</color>
+
+    <color name="md_theme_tertiary">#C5BFFF</color>
+    <color name="md_theme_onTertiary">#2C2277</color>
+    <color name="md_theme_tertiaryContainer">#433A8E</color>
+    <color name="md_theme_onTertiaryContainer">#E4DFFF</color>
+
+    <color name="md_theme_error">#FFB4AB</color>
+    <color name="md_theme_onError">#690005</color>
+    <color name="md_theme_errorContainer">#93000A</color>
+    <color name="md_theme_onErrorContainer">#FFDAD6</color>
+
+    <color name="md_theme_background">#111318</color>
+    <color name="md_theme_onBackground">#E2E2E9</color>
+    <color name="md_theme_surface">#111318</color>
+    <color name="md_theme_onSurface">#E2E2E9</color>
+    <color name="md_theme_surfaceVariant">#44474F</color>
+    <color name="md_theme_onSurfaceVariant">#C4C6D0</color>
+    <color name="md_theme_surfaceContainerLowest">#0C0E13</color>
+    <color name="md_theme_surfaceContainerLow">#191C20</color>
+    <color name="md_theme_surfaceContainer">#1D2024</color>
+    <color name="md_theme_surfaceContainerHigh">#282A2F</color>
+    <color name="md_theme_surfaceContainerHighest">#33353A</color>
+    <color name="md_theme_outline">#8E9099</color>
+    <color name="md_theme_outlineVariant">#44474F</color>
+
+    <!-- Semantic Status Tokens (Dark) -->
+    <color name="status_success">#6DD58C</color>
+    <color name="status_success_container">#0F5223</color>
+    <color name="status_on_success_container">#C4EED0</color>
+
+    <color name="status_info">#A8C7FA</color>
+    <color name="status_info_container">#0842A0</color>
+    <color name="status_on_info_container">#D3E3FD</color>
+
+    <color name="status_warning">#FFB74D</color>
+    <color name="status_warning_container">#5C3200</color>
+    <color name="status_on_warning_container">#FFE0B2</color>
+
+    <color name="status_error">#FFB4AB</color>
+    <color name="status_error_container">#93000A</color>
+    <color name="status_on_error_container">#FFDAD6</color>
+
+    <color name="status_neutral">#9AA0A6</color>
+    <color name="status_neutral_container">#303134</color>
+    <color name="status_on_neutral_container">#E8EAED</color>
+
+    <!-- Diagnostics Log Level Badges (Dark) -->
+    <color name="log_level_info_bg">#0842A0</color>
+    <color name="log_level_info_fg">#D3E3FD</color>
+    <color name="log_level_warn_bg">#5C3200</color>
+    <color name="log_level_warn_fg">#FFE0B2</color>
+    <color name="log_level_error_bg">#93000A</color>
+    <color name="log_level_error_fg">#FFDAD6</color>
+</resources>

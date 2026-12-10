@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle Wi-Fi arcs + VoWiFi handset mark centered in safe zone -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M30,45 C43.25,31.75 64.75,31.75 78,45 L73,50 C62.5,39.5 45.5,39.5 35,50 Z" />
+    <path
+        android:fillColor="#FFD3E3FD"
+        android:pathData="M39,54 C47.28,45.72 60.72,45.72 69,54 L64,59 C58.48,53.48 49.52,53.48 44,59 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,63 C51.31,59.69 56.69,59.69 60,63 L54,69 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M46,72 L62,72 C63.66,72 65,73.34 65,75 L65,76 C65,77.66 63.66,79 62,79 L46,79 C44.34,79 43,77.66 43,76 L43,75 C43,73.34 44.34,72 46,72 Z" />
+</vector>

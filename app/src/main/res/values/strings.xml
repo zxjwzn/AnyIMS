@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App & Navigation -->
+    <string name="app_name">AnyIMS</string>
+    <string name="nav_home">总览</string>
+    <string name="nav_diagnostics">诊断</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- Common Actions -->
+    <string name="action_save">保存</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确认</string>
+    <string name="action_close">关闭</string>
+    <string name="action_continue">继续</string>
+    <string name="action_discard">放弃</string>
+    <string name="action_keep_editing">继续编辑</string>
+    <string name="action_retry">重试</string>
+    <string name="action_refresh">刷新</string>
+    <string name="action_copy">复制</string>
+    <string name="action_share">分享</string>
+    <string name="action_clear">清空</string>
+    <string name="action_edit">编辑</string>
+    <string name="action_delete">删除</string>
+    <string name="action_details">配置</string>
+    <string name="action_reconnect">重连</string>
+    <string name="action_enable">开启</string>
+    <string name="action_disable">关闭</string>
+    <string name="action_reset_defaults">恢复默认</string>
+    <string name="action_view_guide">去处理</string>
+    <string name="action_grant_now">授权</string>
+    <string name="action_open_app_settings">系统设置</string>
+
+    <!-- Home Tab -->
+    <string name="home_title">AnyIMS</string>
+    <string name="home_section_network">网络</string>
+    <string name="home_section_sim_slots">SIM 卡</string>
+    <string name="home_health_action_fix">去处理</string>
+    <string name="home_no_sim_toast">未插 SIM 卡</string>
+    <string name="home_not_privileged_toast">未获取系统特权，请通过 Root 模块安装</string>
+    <string name="home_slot_enabled_snackbar">已开启 SIM %1$d VoWiFi</string>
+    <string name="home_slot_disabled_snackbar">已关闭 SIM %1$d VoWiFi</string>
+    <string name="home_slot_reconnecting_snackbar">正在重连 SIM %1$d…</string>
+
+    <!-- SIM Slot Labels -->
+    <string name="slot_vowifi_switch_title">开启 VoWiFi</string>
+    <string name="slot_switch_desc">开关 VoWiFi</string>
+    <string name="slot_cellular_block_switch_desc">开关禁止搜索信号</string>
+    <string name="home_cell_block_state_modem">已停用基带搜网</string>
+    <string name="home_cell_block_state_radio_off">已关闭全部蜂窝射频</string>
+    <string name="home_cell_block_state_plmn">已锁死无服务（回退）</string>
+    <string name="home_cell_block_state_applying">正在切换基带状态…</string>
+    <string name="home_cell_block_state_pending_call">通话结束后自动生效</string>
+    <string name="home_cell_block_state_unsupported">当前设备不支持</string>
+    <string name="slot_label_ims_ip">IMS IP</string>
+    <string name="slot_label_pcscf">P-CSCF</string>
+    <string name="slot_label_number">号码</string>
+    <string name="slot_value_none">无</string>
+    <string name="slot_value_bound">已接管</string>
+    <string name="slot_value_unbound">未接管</string>
+    <string name="slot_active_calls_count">%1$d 路通话</string>
+    <string name="slot_cellular_blocked_tag">已禁搜网</string>
+
+    <!-- Slot Detail Activity -->
+    <string name="slot_detail_title">SIM %1$d</string>
+    <string name="slot_detail_section_telemetry">连接信息</string>
+    <string name="slot_detail_section_transport">网络选项</string>
+    <string name="slot_detail_switch_disable_cellular_search">禁止搜索信号</string>
+    <string name="slot_detail_cell_block_state_pending_call">通话结束后自动生效</string>
+    <string name="slot_detail_cell_block_state_unsupported">当前设备基带不支持此项</string>
+    <string name="slot_detail_cell_block_unsupported_reason">当前设备基带不支持此项（%1$s）</string>
+    <string name="slot_detail_cell_block_active_call_snackbar">通话中暂不支持切换搜网状态</string>
+    <string name="slot_detail_cell_block_enabled_snackbar">已禁止此卡搜索信号</string>
+    <string name="slot_detail_cell_block_disabled_snackbar">已恢复此卡搜索信号</string>
+    <string name="dialog_cell_block_dds_title">当前卡正在提供移动流量</string>
+    <string name="dialog_cell_block_dds_message">禁止此卡搜网会立刻断开移动数据，确定继续？</string>
+    <string name="dialog_cell_block_last_sim_title">将关闭所有卡的蜂窝信号</string>
+    <string name="dialog_cell_block_last_sim_message">关闭后仅能通过 Wi-Fi 通话（拨打紧急电话时会自动恢复）。确定继续？</string>
+    <string name="dialog_cell_block_confirm">继续禁止</string>
+    <string name="slot_detail_section_advanced">运营商参数</string>
+    <string name="slot_detail_switch_cross_sim">没 Wi-Fi 时借副卡流量</string>
+    <string name="slot_detail_switch_cross_sim_desc">用另一张卡的数据保持在线</string>
+    <string name="slot_detail_switch_vpn_bypass">不走 VPN（直连网络）</string>
+    <string name="slot_detail_switch_vpn_bypass_desc">避开系统 VPN，TPROXY 代理需自行放行</string>
+    <string name="slot_detail_switch_same_sim_cell">允许用本卡流量连接</string>
+    <string name="slot_detail_switch_same_sim_cell_desc">无 Wi-Fi 且无副卡时可开启</string>
+    <string name="slot_detail_switch_mock">离线模拟模式</string>
+    <string name="slot_detail_switch_mock_desc">仅调试本机通话短信，不连运营商</string>
+    <string name="slot_detail_adv_epdg_label">ePDG</string>
+    <string name="slot_detail_adv_apn_label">APN</string>
+    <string name="slot_detail_adv_nai_label">NAI</string>
+    <string name="slot_detail_adv_smsc_label">SMSC</string>
+    <string name="slot_detail_auto_value">全部自动（默认）</string>
+    <string name="slot_detail_config_saved">已保存</string>
+    <string name="slot_detail_no_sim_banner">未检测到 SIM 卡</string>
+
+    <!-- Advanced ePDG Dialog -->
+    <string name="dialog_epdg_title">运营商参数</string>
+    <string name="dialog_epdg_host_hint">ePDG 地址（留空自动）</string>
+    <string name="dialog_epdg_apn_hint">APN（默认 ims）</string>
+    <string name="dialog_epdg_nai_hint">NAI 账号（留空自动）</string>
+    <string name="dialog_epdg_smsc_hint">短信中心 SMSC（留空自动）</string>
+    <string name="dialog_unsaved_title">放弃修改？</string>
+    <string name="dialog_unsaved_message">修改尚未保存。</string>
+
+    <!-- Active Call Guard Dialog -->
+    <string name="dialog_call_guard_title">正在通话</string>
+    <string name="dialog_call_guard_msg_disable">SIM %1$d 当前有 %2$d 路通话，关闭会直接挂断。</string>
+    <string name="dialog_call_guard_msg_reconnect">SIM %1$d 当前有 %2$d 路通话，重连会直接挂断。</string>
+    <string name="dialog_call_guard_msg_config">SIM %1$d 当前有 %2$d 路通话，修改此项会重连并挂断。</string>
+    <string name="dialog_call_guard_confirm">继续</string>
+
+    <!-- Network Detail BottomSheet -->
+    <string name="sheet_network_title">网络详情</string>
+    <string name="sheet_network_refresh_now">刷新</string>
+    <string name="sheet_network_wifi">Wi-Fi</string>
+    <string name="sheet_network_ethernet">以太网</string>
+    <string name="sheet_network_cellular">蜂窝数据</string>
+    <string name="sheet_network_vpn">系统 VPN</string>
+    <string name="sheet_network_tproxy">TPROXY / 透明代理</string>
+    <string name="sheet_network_airplane">飞行模式</string>
+    <string name="sheet_network_slot_decisions">卡槽选路</string>
+    <string name="sheet_network_slot_header">SIM %1$d</string>
+
+    <!-- Diagnostics Tab -->
+    <string name="diag_title">诊断</string>
+    <string name="diag_action_probe_sim">SIM 探测</string>
+    <string name="diag_action_dump_status">刷新状态</string>
+    <string name="diag_action_filter_export">导出</string>
+    <string name="diag_action_clear">清空</string>
+    <string name="diag_search_hint">搜索日志</string>
+    <string name="diag_chip_all">全部</string>
+    <string name="diag_chip_info">INFO</string>
+    <string name="diag_chip_warn">WARN</string>
+    <string name="diag_chip_error">ERROR</string>
+    <string name="diag_stats_format">%1$d / %2$d 条</string>
+    <string name="diag_stats_truncated_format">最近 %1$d / 共 %3$d 条</string>
+    <string name="diag_empty_title">暂无日志</string>
+    <string name="diag_scroll_bottom_desc">回到底部</string>
+    <string name="diag_status_dumped">已记录当前状态</string>
+    <string name="diag_cleared_snackbar">已清空</string>
+    <string name="diag_clear_confirm_title">清空日志？</string>
+    <string name="diag_clear_confirm_msg">将清除当前所有日志。</string>
+
+    <!-- SIM Probe BottomSheet -->
+    <string name="sheet_probe_title">SIM 探测</string>
+    <string name="sheet_probe_running">探测中…</string>
+    <string name="sheet_probe_done">探测完成</string>
+    <string name="sheet_probe_rerun">重测</string>
+    <string name="sheet_probe_copied">已复制</string>
+    <string name="sheet_probe_empty">无输出</string>
+
+    <!-- Log Filter & Export BottomSheet -->
+    <string name="sheet_log_filter_title">筛选与导出</string>
+    <string name="sheet_log_level_label">级别</string>
+    <string name="sheet_log_tag_hint">按标签筛选（如 Engine）</string>
+    <string name="sheet_log_apply">应用</string>
+    <string name="sheet_log_reset">重置</string>
+    <string name="sheet_log_copy_filtered">复制</string>
+    <string name="sheet_log_share">分享</string>
+    <string name="sheet_log_clear_all">清空全部</string>
+    <string name="sheet_log_copied">已复制 %1$d 条</string>
+    <string name="sheet_log_nothing_to_export">没有可导出的日志</string>
+    <string name="sheet_log_share_subject">AnyIMS 日志</string>
+
+    <!-- Settings Tab -->
+    <string name="settings_title">设置</string>
+    <string name="settings_sim_profiles_title">已记忆的 SIM 卡</string>
+    <string name="settings_sim_profiles_subtitle_count">已记忆 %1$d 张（%2$d 张使用中）</string>
+    <string name="settings_sim_profiles_subtitle_count_paused">已记忆 %1$d 张 · 自动切卡已关闭</string>
+    <string name="settings_sim_profiles_subtitle_empty">暂无已记忆 SIM 卡</string>
+    <string name="settings_boot_restore_title">开机自动开启</string>
+    <string name="settings_boot_restore_status_active">重启后自动开启：%1$s</string>
+    <string name="settings_boot_restore_status_none">重启后自动恢复已开启的卡槽</string>
+    <string name="settings_boot_restore_status_off">重启后保持原厂状态，不自动接管</string>
+    <string name="settings_about_title">关于 AnyIMS</string>
+    <string name="settings_about_subtitle">v%1$s</string>
+
+    <!-- Permission Guide BottomSheet -->
+    <string name="sheet_perm_title">权限与环境</string>
+    <string name="sheet_perm_item_privileged">系统特权安装</string>
+    <string name="sheet_perm_item_hidden_api">系统隐藏接口</string>
+    <string name="sheet_perm_item_modify_phone">电话配置权限</string>
+    <string name="sheet_perm_item_read_priv_phone">SIM 鉴权权限</string>
+    <string name="sheet_perm_item_read_phone">读取手机状态</string>
+    <string name="sheet_perm_item_record_audio">通话麦克风</string>
+    <string name="sheet_perm_status_granted">正常</string>
+    <string name="sheet_perm_status_missing">缺失</string>
+    <string name="sheet_perm_grant_mic">授予权限</string>
+    <string name="sheet_perm_root_tip_title">需要通过 Root 模块安装</string>
+    <string name="sheet_perm_root_tip_body">请在 KernelSU / Magisk / APatch 刷入 AnyIMS 模块并重启。</string>
+    <string name="sheet_perm_denied_permanently">权限被永久拒绝，请在系统设置中开启。</string>
+
+    <!-- About BottomSheet -->
+    <string name="sheet_about_title">关于 AnyIMS</string>
+    <string name="sheet_about_version_format">v%1$s (%2$d)</string>
+    <string name="sheet_about_arch_title">原生系统集成</string>
+    <string name="sheet_about_arch_body">直接走系统原生电话和短信，无需额外拨号软件。</string>
+    <string name="sheet_about_emergency_title">紧急呼叫独立</string>
+    <string name="sheet_about_emergency_body">110 / 120 / 119 / 112 仍走手机原厂基带。</string>
+    <string name="sheet_about_uninstall_title">卸载无残留</string>
+    <string name="sheet_about_uninstall_body">关闭开关或卸载模块即可恢复原厂状态。</string>
+
+    <!-- Remembered SIM / eSIM Profiles (L2 Activity & L3 Edit Sheet) -->
+    <string name="sim_profiles_title">已记忆的 SIM 卡</string>
+    <string name="sim_profiles_auto_switch_title">切卡自动切换配置</string>
+    <string name="sim_profiles_auto_switch_desc">切换 eSIM 或实体卡时自动恢复该卡配置</string>
+    <string name="sim_profiles_auto_switch_off_desc">已关闭，切卡后保持当前卡槽配置不变</string>
+    <string name="sim_profiles_section_count">已记忆 %1$d 张卡</string>
+    <string name="sim_profiles_section_hint">点击卡片可编辑</string>
+    <string name="sim_profiles_empty_title">暂无已记忆的 SIM 卡</string>
+    <string name="sim_profiles_empty_subtitle">插入实体卡或下载 eSIM 后会自动记录</string>
+    <string name="sim_profiles_action_rescan">立即扫描</string>
+    <string name="sim_profiles_action_edit">编辑配置</string>
+    <string name="sim_profiles_synced_snackbar">已刷新 SIM 卡记录</string>
+    <string name="sim_profiles_saved_active_snackbar">已保存并立即应用到卡槽 %1$d</string>
+    <string name="sim_profiles_saved_inactive_snackbar">已保存，下次切回此卡时自动生效</string>
+    <string name="sim_profiles_deleted_snackbar">已删除卡记录</string>
+    <string name="sim_profiles_delete_active_blocked">正在使用的卡无法删除</string>
+    <string name="sim_profiles_delete_dialog_title">删除此卡记录？</string>
+    <string name="sim_profiles_delete_dialog_msg">将移除「%1$s」已保存的配置，不会影响手机里的 SIM/eSIM 本身。</string>
+    <string name="sim_profiles_delete_confirm">删除</string>
+    <string name="sheet_sim_edit_title_fallback">编辑 SIM 配置</string>
+    <string name="sheet_sim_edit_alias_hint">备注名称（留空使用运营商名）</string>
+    <string name="sheet_sim_edit_hint_active">此卡正在卡槽 %1$d 使用中，保存后会立即应用。</string>
+    <string name="sheet_sim_edit_hint_inactive">此卡当前未启用，保存后将在下次切回时自动生效。</string>
+    <string name="sheet_sim_edit_vowifi_desc">开启系统原生 VoWiFi 通话与短信</string>
+    <string name="sheet_sim_edit_cellular_block_desc">停用本卡基带搜网，减少漫游待机耗电</string>
+    <string name="sheet_sim_edit_expand">展开</string>
+    <string name="sheet_sim_edit_collapse">收起</string>
+    <string name="sheet_sim_edit_save_failed">保存失败：%1$s</string>
+    <string name="sheet_sim_edit_already_default">已是默认参数</string>
+</resources>
