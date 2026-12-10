@@ -1,0 +1,228 @@
+name: Release Build & Publish
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing Git tag to build and release (e.g. v0.2.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Force mark as pre-release (auto-detected if tag contains -)'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: 'Build and verify release artifacts without creating a GitHub Release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, Verify & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Invalid release tag '$TAG' (expected vX.Y.Z or vX.Y.Z-suffix)."
+            exit 1
+          fi
+          IS_PRE="false"
+          if [ "$INPUT_PRERELEASE" = "true" ] || printf '%s' "$TAG" | grep -q '-'; then
+            IS_PRE="true"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag=$TAG prerelease=$IS_PRE"
+
+      - name: Checkout tagged commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', steps.meta.outputs.tag) || github.ref }}
+          fetch-depth: 0
+
+      - name: Run pre-release static checks and tag/version consistency verification
+        run: |
+          sh -n module/customize.sh
+          sh -n module/service.sh
+          sh -n module/uninstall.sh
+          shellcheck -s sh -S warning -e SC2034,SC2154,SC2046,SC2012 \
+            module/customize.sh \
+            module/service.sh \
+            module/uninstall.sh
+          python3 scripts/ci/verify_code_quality.py --expect-tag "${{ steps.meta.outputs.tag }}"
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android 36 SDK platform & build-tools
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Setup Gradle 9.1.0
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.1.0'
+
+      - name: Prepare optional release signing keystore
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANYIMS_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.ANYIMS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANYIMS_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANYIMS_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PW" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PW" ]; then
+            KS_PATH="${{ runner.temp }}/anyims-release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS_PATH"
+            chmod 0600 "$KS_PATH"
+            echo "ANYIMS_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "mode=release-keystore" >> "$GITHUB_OUTPUT"
+            echo "Release signing enabled via ANYIMS_KEYSTORE_BASE64 secret."
+          else
+            echo "mode=debug-fallback" >> "$GITHUB_OUTPUT"
+            echo "ANYIMS_KEYSTORE_* secrets not configured; using default debug keystore signing."
+          fi
+
+      - name: Run full tests, Android Lint, and assemble Debug + Release APKs
+        env:
+          ANYIMS_KEYSTORE_PASSWORD: ${{ secrets.ANYIMS_KEYSTORE_PASSWORD }}
+          ANYIMS_KEY_ALIAS: ${{ secrets.ANYIMS_KEY_ALIAS }}
+          ANYIMS_KEY_PASSWORD: ${{ secrets.ANYIMS_KEY_PASSWORD }}
+        run: |
+          gradle -Panyims.warningsAsErrors=true \
+            :app:testDebugUnitTest --rerun-tasks \
+            :app:lintDebug \
+            :app:assembleDebug \
+            :app:assembleRelease
+
+      - name: Clean up temporary release keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/anyims-release.jks"
+
+      - name: Verify zero leaked android/telephony DEX stubs & R8 preservation
+        run: python3 scripts/ci/verify_apk_dex.py
+
+      - name: Package versioned release artifacts & SHA256SUMS
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          OUT_DIR="build/release-assets"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+
+          python3 scripts/ci/package_module.py \
+            --apk app/build/outputs/apk/release/app-release.apk \
+            --out-zip "$OUT_DIR/AnyIMS-${TAG}-module.zip"
+
+          cp app/build/outputs/apk/release/app-release.apk "$OUT_DIR/AnyIMS-${TAG}-release.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$OUT_DIR/AnyIMS-${TAG}-debug.apk"
+
+          (
+            cd "$OUT_DIR"
+            sha256sum \
+              "AnyIMS-${TAG}-module.zip" \
+              "AnyIMS-${TAG}-release.apk" \
+              "AnyIMS-${TAG}-debug.apk" > SHA256SUMS.txt
+          )
+          cat "$OUT_DIR/SHA256SUMS.txt"
+
+      - name: Upload workflow release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ steps.meta.outputs.tag }}
+          path: build/release-assets/
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRE: ${{ steps.meta.outputs.prerelease }}
+          SIGN_MODE: ${{ steps.signing.outputs.mode }}
+        run: |
+          OUT_DIR="build/release-assets"
+          NOTES_FILE="build/release-notes.md"
+
+          MOD_SIZE="$(du -h "$OUT_DIR/AnyIMS-${TAG}-module.zip" | awk '{print $1}')"
+          REL_SIZE="$(du -h "$OUT_DIR/AnyIMS-${TAG}-release.apk" | awk '{print $1}')"
+          DBG_SIZE="$(du -h "$OUT_DIR/AnyIMS-${TAG}-debug.apk" | awk '{print $1}')"
+
+          cat > "$NOTES_FILE" <<EOF
+          ## AnyIMS ${TAG}
+
+          > **系统要求**：Android 14+（API 34+）与 Root 模块环境（KernelSU / SukiSU / Magisk / APatch），无需 LSPosed。
+
+          ### 产物说明
+          | 文件 | 大小 | 用途 |
+          | :--- | ---: | :--- |
+          | \`AnyIMS-${TAG}-module.zip\` | \`${MOD_SIZE}\` | **推荐**：Root 模块刷入包（内含 R8 Release APK、特权权限白名单及开机同步脚本） |
+          | \`AnyIMS-${TAG}-release.apk\` | \`${REL_SIZE}\` | 独立 R8 Release APK（适用于已刷入模块后通过 \`adb install -r\` 热更新） |
+          | \`AnyIMS-${TAG}-debug.apk\` | \`${DBG_SIZE}\` | 调试版 APK（未混淆，便于排障） |
+          | \`SHA256SUMS.txt\` | — | 全部产物 SHA-256 校验值 |
+
+          - **APK 签名方式**：\`${SIGN_MODE}\`
+
+          ### SHA-256 校验值
+          \`\`\`text
+          $(cat "$OUT_DIR/SHA256SUMS.txt")
+          \`\`\`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; updating assets and notes..."
+            gh release upload "$TAG" "$OUT_DIR"/* --clobber
+            gh release edit "$TAG" --title "AnyIMS $TAG" --notes-file "$NOTES_FILE"
+          else
+            EXTRA_ARGS=""
+            if [ "$IS_PRE" = "true" ]; then
+              EXTRA_ARGS="--prerelease"
+            fi
+            # shellcheck disable=SC2086
+            gh release create "$TAG" "$OUT_DIR"/* \
+              --title "AnyIMS $TAG" \
+              --notes-file "$NOTES_FILE" \
+              --generate-notes \
+              $EXTRA_ARGS
+          fi
+
+      - name: Write release step summary
+        run: |
+          {
+            echo "## Release \`${{ steps.meta.outputs.tag }}\`"
+            echo ""
+            echo "- **Pre-release**: \`${{ steps.meta.outputs.prerelease }}\`"
+            echo "- **Dry run**: \`${{ inputs.dry_run == true }}\`"
+            echo "- **Signing mode**: \`${{ steps.signing.outputs.mode }}\`"
+            echo ""
+            echo '```text'
+            cat build/release-assets/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

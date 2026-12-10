@@ -1,0 +1,154 @@
+name: Code Quality & CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-quality:
+    name: Static Checks & Guardrails
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Verify shell script syntax and ShellCheck
+        run: |
+          sh -n module/customize.sh
+          sh -n module/service.sh
+          sh -n module/uninstall.sh
+          shellcheck -s sh -S warning -e SC2034,SC2154,SC2046,SC2012 \
+            module/customize.sh \
+            module/service.sh \
+            module/uninstall.sh
+
+      - name: Run architecture, XML, LF, hygiene and version checks
+        run: python3 scripts/ci/verify_code_quality.py
+
+  build-test-lint:
+    name: Build, Unit Tests, Lint & DEX Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android 36 SDK platform & build-tools
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Setup Gradle 9.1.0
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.1.0'
+
+      - name: Run unit tests, Android Lint, and Debug/Release builds (warnings-as-errors)
+        run: |
+          gradle -Panyims.warningsAsErrors=true \
+            :app:testDebugUnitTest --rerun-tasks \
+            :app:lintDebug \
+            :app:assembleDebug \
+            :app:assembleRelease
+
+      - name: Verify zero leaked android/telephony DEX stubs & R8 preservation
+        run: python3 scripts/ci/verify_apk_dex.py
+
+      - name: Package preview Root module ZIP
+        run: |
+          python3 scripts/ci/package_module.py \
+            --apk app/build/outputs/apk/release/app-release.apk \
+            --out-zip build/AnyIMS-module-preview.zip
+
+      - name: Publish quality summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          lines = ["## Code Quality & CI Summary", ""]
+
+          # Unit tests summary
+          test_dir = Path("app/build/test-results/testDebugUnitTest")
+          if test_dir.is_dir():
+              tests = failures = errors = skipped = suites = 0
+              for f in sorted(test_dir.glob("TEST-*.xml")):
+                  root = ET.parse(f).getroot()
+                  suites += 1
+                  tests += int(root.attrib.get("tests", 0))
+                  failures += int(root.attrib.get("failures", 0))
+                  errors += int(root.attrib.get("errors", 0))
+                  skipped += int(root.attrib.get("skipped", 0))
+              lines.append(f"- **Unit Tests**: `{tests}` total (`{suites}` suites) — `{failures}` failures, `{errors}` errors, `{skipped}` skipped")
+
+          # Android Lint summary
+          lint_xml = Path("app/build/reports/lint-results-debug.xml")
+          if lint_xml.is_file():
+              root = ET.parse(lint_xml).getroot()
+              lint_err = sum(1 for i in root.findall("issue") if i.attrib.get("severity") in ("Error", "Fatal"))
+              lint_warn = sum(1 for i in root.findall("issue") if i.attrib.get("severity") == "Warning")
+              lines.append(f"- **Android Lint (`:app:lintDebug`)**: `{lint_err}` errors, `{lint_warn}` warnings")
+
+          # Artifacts summary
+          artifacts = [
+              Path("app/build/outputs/apk/debug/app-debug.apk"),
+              Path("app/build/outputs/apk/release/app-release.apk"),
+              Path("build/AnyIMS-module-preview.zip"),
+          ]
+          present = [p for p in artifacts if p.is_file()]
+          if present:
+              lines += ["", "| Artifact | Size | SHA256 |", "| :--- | ---: | :--- |"]
+              for p in present:
+                  sha = hashlib.sha256(p.read_bytes()).hexdigest()
+                  kb = p.stat().st_size / 1024.0
+                  lines.append(f"| `{p.name}` | `{kb:.1f} KB` | `{sha[:16]}...` |")
+
+          with summary.open("a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload test and Android Lint reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+            app/build/reports/lint-results-debug.sarif
+          if-no-files-found: ignore
+
+      - name: Upload CI build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-build-artifacts
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release.apk
+            build/AnyIMS-module-preview.zip

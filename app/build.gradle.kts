@@ -55,6 +55,14 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        htmlReport = true
+        xmlReport = true
+        sarifReport = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -79,8 +87,13 @@ dependencies {
 evaluationDependsOn(":hidden-api-stubs")
 val stubsJarTask = project(":hidden-api-stubs").tasks.named<org.gradle.jvm.tasks.Jar>("jar")
 
+val strictWarnings = (findProperty("anyims.warningsAsErrors") as? String)?.toBoolean() == true
+
 tasks.withType<JavaCompile>().configureEach {
     dependsOn(stubsJarTask)
+    if (strictWarnings) {
+        options.compilerArgs.add("-Werror")
+    }
     doFirst {
         val stubFile = stubsJarTask.get().archiveFile.get().asFile
         classpath = files(stubFile) + classpath
@@ -89,6 +102,11 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     dependsOn(stubsJarTask)
+    if (strictWarnings) {
+        compilerOptions {
+            allWarningsAsErrors.set(true)
+        }
+    }
     doFirst {
         val stubFile = stubsJarTask.get().archiveFile.get().asFile
         val current = libraries.files.toList()
