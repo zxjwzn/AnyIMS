@@ -1,6 +1,6 @@
 id=anyims
 name=AnyIMS (Software ImsService VoWiFi)
-version=v0.2.1
-versionCode=3
+version=v0.3.0
+versionCode=4
 author=AnyIMS Contributors
 description=Open-source user-space Software ImsService for native VoWiFi & Backup Calling (Voice & SMS) without baseband restrictions or LSPosed.
