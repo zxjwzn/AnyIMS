@@ -28,6 +28,8 @@ import com.google.android.material.chip.Chip
 import io.github.anyims.BuildConfig
 import io.github.anyims.R
 import io.github.anyims.config.AnyImsConfigStore
+import io.github.anyims.config.SimCardIdentity
+import io.github.anyims.engine.AutoDataSimController
 import io.github.anyims.engine.VoWiFiSessionManager
 import io.github.anyims.ims.AnyImsService
 import io.github.anyims.net.NetworkEnvironmentMonitor
@@ -294,6 +296,16 @@ internal object UiDiagnosticsHelper {
         AnyImsLog.i("Status", "=== AnyIMS Status ===")
         AnyImsLog.i("Status", "AnyImsService bound/alive: ${svc != null}")
         AnyImsLog.i("Status", "Network: ${netSnap.summary()}")
+        val autoDataSnap = AutoDataSimController.getSnapshot(appCtx)
+        val prioritySummary = autoDataSnap.config.priorityCardKeys.mapIndexed { idx, key ->
+            "#${idx + 1}=${SimCardIdentity.formatForLog(key)}"
+        }.joinToString(", ").ifEmpty { "(empty)" }
+        AnyImsLog.i(
+            "Status",
+            "AutoDataSim: mode=${autoDataSnap.config.mode} skipBlocked=${autoDataSnap.config.skipCellularBlockedCards} " +
+                "state=${autoDataSnap.state} curDds=${autoDataSnap.currentDefaultDataSubId} " +
+                "target=${autoDataSnap.resolvedTargetSubId} priority=[$prioritySummary]"
+        )
         for (slot in 0..1) {
             val st = VoWiFiSessionManager.getSlotStatus(appCtx, slot)
             val cfg = AnyImsConfigStore.load(appCtx, slot)

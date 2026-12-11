@@ -70,6 +70,13 @@
             android:parentActivityName=".ui.MainActivity"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".ui.AutoDataSimActivity"
+            android:directBootAware="true"
+            android:exported="false"
+            android:parentActivityName=".ui.MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
         <!--
             Standard Android ImsService entry point.
             IMPORTANT: Deliberately declares ONLY MMTEL_FEATURE (NOT EMERGENCY_MMTEL_FEATURE),
@@ -133,6 +140,7 @@
                 <action android:name="io.github.anyims.ACTION_BOOT_RESTORE" />
                 <action android:name="io.github.anyims.ACTION_SET_CELLULAR_BLOCK" />
                 <action android:name="io.github.anyims.ACTION_RESTORE_ALL_CELLULAR" />
+                <action android:name="io.github.anyims.ACTION_SET_AUTO_DATA_SIM" />
                 <action android:name="io.github.anyims.ACTION_REGISTER" />
                 <action android:name="io.github.anyims.ACTION_DEREGISTER" />
                 <action android:name="io.github.anyims.ACTION_INJECT_SMS" />
@@ -165,6 +173,18 @@
             android:name=".net.StandbyNetworkWakeReceiver"
             android:directBootAware="true"
             android:exported="false" />
+
+        <!-- Direct-Boot-aware static receiver to wake killed process on SIM/eSIM & default data changes -->
+        <receiver
+            android:name=".engine.SimEventWakeReceiver"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SIM_STATE_CHANGED" />
+                <action android:name="android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED" />
+                <action android:name="android.telephony.action.CARRIER_CONFIG_CHANGED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 </manifest>

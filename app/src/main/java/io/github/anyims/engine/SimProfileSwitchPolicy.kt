@@ -133,12 +133,48 @@ data class ConfigMutationDecision(
     val shouldScheduleSync: Boolean = false
 )
 
+data class ApplyReconcileDecision(
+    val shouldPersistRevertToProfile: Boolean,
+    val shouldScheduleTransientRetry: Boolean
+)
+
 /**
  * Pure-JVM policy engine governing per-SIM/eSIM auto-memory, legacy migration, safe-default
  * switching, transient empty-slot handling, active-call deferral, apply ordering, and inactive
  * downloaded eSIM pre-discovery.
  */
 object SimProfileSwitchPolicy {
+
+    /**
+     * Decides whether a failed VoWiFi or cellular-block runtime apply should overwrite the card's
+     * saved profile in `SimProfileStore` or instead preserve the saved profile and schedule a
+     * bounded retry.
+     *
+     * During an automatic SIM/eSIM card switch (`isCardSwitch == true`), a transient
+     * [EnableSlotStatus.FAILED_PRIVILEGE_OR_SIM] (e.g., EasyEUICC mid-switch subscription reset)
+     * must NEVER permanently flip the user's saved `enabled=true` profile to `false`.
+     */
+    fun decidePostApplyReconcile(
+        isCardSwitch: Boolean,
+        voWifiOutcomeStatus: EnableSlotStatus?,
+        cellularState: CellularBlockState?
+    ): ApplyReconcileDecision {
+        val voWifiPermanentReject = voWifiOutcomeStatus == EnableSlotStatus.REJECTED_UNSUPPORTED_CARRIER
+        val voWifiTransientFail = voWifiOutcomeStatus == EnableSlotStatus.FAILED_PRIVILEGE_OR_SIM
+        val cellularPermanentReject = cellularState == CellularBlockState.UNSUPPORTED
+
+        if (!isCardSwitch) {
+            return ApplyReconcileDecision(
+                shouldPersistRevertToProfile = voWifiPermanentReject || voWifiTransientFail || cellularPermanentReject,
+                shouldScheduleTransientRetry = false
+            )
+        }
+
+        return ApplyReconcileDecision(
+            shouldPersistRevertToProfile = voWifiPermanentReject || cellularPermanentReject,
+            shouldScheduleTransientRetry = voWifiTransientFail
+        )
+    }
 
     /**
      * Decides whether a raw `AnyImsConfigStore` slot mutation may safely mirror into a card

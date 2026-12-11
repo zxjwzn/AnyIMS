@@ -550,6 +550,44 @@ class BootReceiverTest {
     }
 
     @Test
+    fun combinedBootRestoreEvaluatesAutoDataSimAfterCellularAndBeforeVoWifi() {
+        val tracker = BootReceiver.BootRestoreTracker()
+        val executionOrder = mutableListOf<String>()
+
+        assertTrue(tracker.tryBeginRun(isUnlockedBoot = false))
+        val initialPlan = tracker.planCombinedFor(
+            autoRestoreOnBoot = true,
+            previouslyEnabledSlots = listOf(0),
+            slotsWithCellularDisabled = listOf(0)
+        )
+
+        tracker.runCombinedWithRetryLoop(
+            initialAction = LOCKED_BOOT,
+            initialPlan = initialPlan,
+            computeNextPlan = { tracker.planCombinedFor(true, listOf(0), listOf(0)) },
+            onClearStaleVoWifiFlags = { _, _ -> fail("Unexpected VoWiFi clear") },
+            onRestoreVoWifiSlots = { slots, _ ->
+                executionOrder.add("vowifi:$slots")
+                tracker.markSlotsCompleted(slots)
+            },
+            onClearStaleCellularFlags = { _, _ -> fail("Unexpected cellular clear") },
+            onRestoreCellularSlots = { slots, _ ->
+                executionOrder.add("cellular:$slots")
+                tracker.markCellularSlotsCompleted(slots)
+            },
+            onAfterCellularBeforeVoWifi = { action ->
+                executionOrder.add("autoDataSim:$action")
+            }
+        )
+
+        assertEquals(
+            listOf("cellular:[0]", "autoDataSim:$LOCKED_BOOT", "vowifi:[0]"),
+            executionOrder
+        )
+        assertFalse(tracker.isInProgress())
+    }
+
+    @Test
     fun bootPreSyncUpdatesSlotConfigBeforePlanningAfterOfflineSimSwap() {
         val voxiKey = SimCardIdentity.buildCardKey("8944100040000001234", null, 5)!!
         val holaflyKey = SimCardIdentity.buildCardKey("8935333110000005678", null, 6)!!

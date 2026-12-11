@@ -201,9 +201,13 @@ object NetworkEnvironmentMonitor {
     private val emitRunnable = Runnable {
         val changed = recomputeSnapshotIfChanged() ?: return@Runnable
         AnyImsLog.i(TAG, "Network changed: ${changed.summary()}")
+        notifyListenersNow(changed)
+    }
+
+    private fun notifyListenersNow(snapshot: NetworkSnapshot) {
         for (l in listeners) {
             try {
-                l(changed)
+                l(snapshot)
             } catch (t: Throwable) {
                 AnyImsLog.w(TAG, "Listener failed: ${t.message}")
             }
@@ -425,7 +429,7 @@ object NetworkEnvironmentMonitor {
         listeners.remove(listener)
     }
 
-    fun refreshNow(): NetworkSnapshot {
+    fun refreshNow(notifyListeners: Boolean = true): NetworkSnapshot {
         cm?.let { seedCurrentNetworks(it) }
         val vpnNow = synchronized(lock) { defaultNetworkIsVpn }
         val proxyRes = TproxyDetector.detectRuntime(
@@ -437,7 +441,15 @@ object NetworkEnvironmentMonitor {
             lastProxyDetection = proxyRes
             lastProxyProbeMs.set(System.currentTimeMillis())
         }
-        return recomputeSnapshot()
+        val changed = recomputeSnapshotIfChanged()
+        if (changed != null) {
+            if (notifyListeners) {
+                AnyImsLog.i(TAG, "Network changed (refresh): ${changed.summary()}")
+                notifyListenersNow(changed)
+            }
+            return changed
+        }
+        return currentSnapshot
     }
 
     private fun scheduleProxyProbe(force: Boolean) {

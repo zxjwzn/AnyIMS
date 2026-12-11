@@ -149,6 +149,9 @@ class HomeFragment : Fragment(), ScrollableTab {
         VoWiFiSessionManager.addCellularBlockListener(cellularBlockListener)
         NetworkEnvironmentMonitor.addListener(netListener)
         SimProfileManager.addProfilesListener(profilesListener)
+        context?.applicationContext?.let { appCtx ->
+            SimProfileManager.scheduleSync(appCtx, "homeOnStart", delayMs = 150L)
+        }
         refreshAll()
     }
 

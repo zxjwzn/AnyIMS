@@ -224,6 +224,7 @@ class BootReceiver : BroadcastReceiver() {
             onRestoreVoWifiSlots: (targetSlots: List<Int>, action: String) -> Unit,
             onClearStaleCellularFlags: (targetSlots: List<Int>, action: String) -> Unit,
             onRestoreCellularSlots: (targetSlots: List<Int>, action: String) -> Unit,
+            onAfterCellularBeforeVoWifi: (action: String) -> Unit = {},
             onRetrigger: (unfinishedVoWifiSlots: List<Int>, unfinishedCellularSlots: List<Int>) -> Unit = { _, _ -> }
         ) {
             var currentAction = initialAction
@@ -243,6 +244,11 @@ class BootReceiver : BroadcastReceiver() {
                             onRestoreCellularSlots(currentPlan.cellularPlan.targetSlots, currentAction)
                         }
                     }
+
+                    // Evaluate priority-based Auto Data SIM AFTER cellular-block restore (so
+                    // skipCellularBlockedCards sees final blocked state) and BEFORE VoWiFi restore
+                    // (so Cross-SIM Backup Calling immediately uses the preferred data SIM).
+                    onAfterCellularBeforeVoWifi(currentAction)
 
                     when (currentPlan.voWifiPlan.action) {
                         BootAction.NO_OP -> Unit
@@ -287,6 +293,8 @@ class BootReceiver : BroadcastReceiver() {
             Thread(r, "AnyIMS-Boot").apply { isDaemon = true }
         }
         private val tracker = BootRestoreTracker()
+
+        internal fun isBootRestoreInProgress(): Boolean = tracker.isInProgress()
 
         /**
          * Pure-JVM boot decision helper filtering out slots already restored or cleared in an
@@ -455,6 +463,7 @@ class BootReceiver : BroadcastReceiver() {
             val appCtx = context.applicationContext
             AnyImsLog.init(appCtx)
             SimProfileManager.cancelPendingAutoSyncForBoot()
+            AutoDataSimController.cancelPendingAutoEvalForBoot()
             if (!tracker.tryBeginRun(isUnlockedBoot)) {
                 AnyImsLog.i(
                     TAG,
@@ -470,6 +479,7 @@ class BootReceiver : BroadcastReceiver() {
                 SimProfileManager.syncActiveSlotsForBoot(appCtx, action)
                 val initialPlan = computeCombinedPlan(appCtx)
                 if (initialPlan.isNoOp) {
+                    AutoDataSimController.evaluateForBootBlocking(appCtx, action)
                     AnyImsLog.i(
                         TAG,
                         "$action: nothing pending (voWifiDone=${tracker.completedSlotsSnapshot()}, cellDone=${tracker.completedCellularSlotsSnapshot()}), leaving system state untouched"
@@ -489,6 +499,9 @@ class BootReceiver : BroadcastReceiver() {
                     onRestoreVoWifiSlots = { slots, act -> restoreSlotsWithRetry(appCtx, slots, act) },
                     onClearStaleCellularFlags = { slots, act -> clearStaleCellularFlags(appCtx, slots, act) },
                     onRestoreCellularSlots = { slots, act -> restoreCellularSlotsWithRetry(appCtx, slots, act) },
+                    onAfterCellularBeforeVoWifi = { act ->
+                        AutoDataSimController.evaluateForBootBlocking(appCtx, act)
+                    },
                     onRetrigger = { voWifiSlots, cellSlots ->
                         AnyImsLog.i(
                             TAG,
@@ -512,6 +525,7 @@ class BootReceiver : BroadcastReceiver() {
         val appCtx = context.applicationContext
         AnyImsLog.init(appCtx)
         SimProfileManager.cancelPendingAutoSyncForBoot()
+        AutoDataSimController.cancelPendingAutoEvalForBoot()
 
         val isUnlockedBoot = action == Intent.ACTION_BOOT_COMPLETED
         if (!tracker.tryBeginRun(isUnlockedBoot)) {
@@ -535,6 +549,7 @@ class BootReceiver : BroadcastReceiver() {
                     val initialPlan = computeCombinedPlan(appCtx)
                     when {
                         initialPlan.isNoOp -> {
+                            AutoDataSimController.evaluateForBootBlocking(appCtx, action)
                             AnyImsLog.i(
                                 TAG,
                                 "$action: nothing pending (voWifiDone=${tracker.completedSlotsSnapshot()}, cellDone=${tracker.completedCellularSlotsSnapshot()}), leaving system state untouched"
@@ -555,6 +570,9 @@ class BootReceiver : BroadcastReceiver() {
                                 onRestoreVoWifiSlots = { slots, act -> restoreSlotsWithRetry(appCtx, slots, act) },
                                 onClearStaleCellularFlags = { slots, act -> clearStaleCellularFlags(appCtx, slots, act) },
                                 onRestoreCellularSlots = { slots, act -> restoreCellularSlotsWithRetry(appCtx, slots, act) },
+                                onAfterCellularBeforeVoWifi = { act ->
+                                    AutoDataSimController.evaluateForBootBlocking(appCtx, act)
+                                },
                                 onRetrigger = { voWifiSlots, cellSlots ->
                                     AnyImsLog.i(
                                         TAG,

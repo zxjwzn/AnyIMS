@@ -7,8 +7,8 @@
 | **页面层级** | L1（一级主 Tab，Tab 3） |
 | **文档路径** | `docs/pages/settings.md` |
 | **入口来源** | 底部导航栏点击「设置」Tab |
-| **目标子页面** | 1. [已记忆的 SIM 卡 (`SimProfilesActivity`)](settings/sim_profiles.md)<br/>2. [权限与特权环境向导 (`PermissionGuideBottomSheet`)](settings/permission_guide.md)<br/>3. [关于 AnyIMS 与架构保障 (`AboutBottomSheet`)](settings/about.md) |
-| **对应代码类** | 页面：`io.github.anyims.ui.SettingsFragment`（`fragment_settings.xml`）<br/>健康度与卡摘要：`io.github.anyims.ui.model.UiActionGuard` (`evaluateEnvironmentHealth`)、`io.github.anyims.ui.model.SimProfileUiMapper` (`summarize`)、`io.github.anyims.engine.SimProfileManager` |
+| **目标子页面** | 1. [已记忆的 SIM 卡 (`SimProfilesActivity`)](settings/sim_profiles.md)<br/>2. [自动切换上网卡 (`AutoDataSimActivity`)](settings/auto_data_sim.md)<br/>3. [权限与特权环境向导 (`PermissionGuideBottomSheet`)](settings/permission_guide.md)<br/>4. [关于 AnyIMS 与架构保障 (`AboutBottomSheet`)](settings/about.md) |
+| **对应代码类** | 页面：`io.github.anyims.ui.SettingsFragment`（`fragment_settings.xml`）<br/>健康度与摘要：`io.github.anyims.ui.model.UiActionGuard` (`evaluateEnvironmentHealth`)、`io.github.anyims.ui.model.SimProfileUiMapper` (`summarize`)、`io.github.anyims.ui.model.AutoDataSimUiMapper` (`summarizeForSettings`)、`io.github.anyims.engine.SimProfileManager`、`io.github.anyims.engine.AutoDataSimController` |
 
 ---
 
@@ -26,6 +26,9 @@
 | +----------------------------------------------+ |
 | | [SIM] 已记忆的 SIM 卡                     [>] | |  <- Clickable Row (row_sim_profiles) -> SimProfilesActivity
 | |       已记忆 3 张（2 张使用中）               | |     (或: 已记忆 N 张 · 自动切卡已关闭 / 暂无已记忆 SIM 卡)
+| | -------------------------------------------- | |
+| | [↕]   自动切换上网卡                      [>] | |  <- Clickable Row (row_auto_data_sim) -> AutoDataSimActivity
+| |       仅换卡时 · 中国移动                   | |     (或: 已关闭 / 始终覆盖 · 中国移动)
 | | -------------------------------------------- | |
 | | [图标] 开机自动开启                   (===O) | |  <- Outlined Card (整行可点切换)
 | |        重启后自动恢复已开启的卡槽             | |
@@ -46,6 +49,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 环境健康卡片 | `MaterialCardView` | `card_system_health` | 始终可用（600ms 防抖） | 一行标题（`tv_health_title`）+ 一行副文案（`tv_health_subtitle`）+ 状态徽标（`chip_health_badge`）；点击打开 [PermissionGuideBottomSheet](settings/permission_guide.md) 查看全部 6 项明细与一键授权 |
 | 「已记忆的 SIM 卡」入口行 | `LinearLayout` (`selectableItemBackground`) | `row_sim_profiles` / `tv_sim_profiles_subtitle` | 始终可用（600ms 防抖，最小高度 `60dp`） | 副文案实时展示已记忆卡数与状态（`已记忆 N 张（M 张使用中）` / `已记忆 N 张 · 自动切卡已关闭` / `暂无已记忆 SIM 卡`）；点击跳转 [SimProfilesActivity](settings/sim_profiles.md) 预览、备注、编辑或删除各张实体卡 / eSIM 的独立配置并控制全局「切卡自动切换配置」开关 |
+| 「自动切换上网卡」入口行 | `LinearLayout` (`selectableItemBackground`) | `row_auto_data_sim` / `tv_auto_data_sim_subtitle` | 始终可用（600ms 防抖，最小高度 `60dp`） | 副文案精简单行展示（`已关闭` / `仅换卡时 · <当前上网卡>` / `始终覆盖 · <当前上网卡>`）；点击跳转 [AutoDataSimActivity](settings/auto_data_sim.md) 通过独立总开关控制启停、选择「仅换卡/切卡时」或「始终覆盖」并管理历史卡优先级 |
 | 开机自动开启开关行 | `LinearLayout` + `MaterialSwitch` | `card_boot_restore_info` / `switch_boot_restore` | 始终可切换（默认开启，持久化至 DE 存储 `AnyImsConfigStore.isAutoRestoreOnBoot`） | 同时管控 `BootReceiver`（原生 `LOCKED_BOOT_COMPLETED` / `BOOT_COMPLETED` + `service.sh` 开机 Root 触发 `ACTION_BOOT_RESTORE` 与 MIUI/HyperOS `MIUIOP(10008)` 自动放行）对 **VoWiFi 卡槽（`enabled`）** 与 **单卡「禁止搜索信号」（`disableCellularSearch`）** 两项状态的开机行为（`BootRestoreTracker` 相互独立追踪）：<br/>- 开启时：重启后优先重放已启用「禁止搜索信号」的卡槽（即使所有卡槽 VoWiFi 均关闭也会生效），再幂等恢复已开启的 VoWiFi 卡槽（避免蜂窝后断连触发 `EPS/IMSI DETACH` 影响运营商 HSS 下行路由），首轮未就绪卡槽（如 SIM PIN 锁或基带未就绪）留待解锁后重试（最多 6 次 × 3s）；<br/>- 关闭时：重启后保持原厂 IMS、清理旧的 `enabled` 与 `disableCellularSearch` 标记，并主动恢复逻辑基带与自动选网（`CellularSearchController.clearAndRestoreSlotForBoot`），防止厂商 RIL 缓存导致重启后卡槽仍无服务。<br/>另：卸载模块时由 `module/uninstall.sh` 在 `pm uninstall` 前广播 `ACTION_RESTORE_ALL_CELLULAR`（并等待 2 秒）确保恢复所有卡槽搜网 |
 | 「关于 AnyIMS」入口行 | `LinearLayout` (`selectableItemBackground`) | `row_about_anyims` | 始终可用（600ms 防抖） | 显示当前版本号（`v0.2.0`），点击打开 [AboutBottomSheet](settings/about.md) |
 

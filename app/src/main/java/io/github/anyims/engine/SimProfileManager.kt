@@ -20,6 +20,8 @@ import io.github.anyims.config.SimCardIdentity
 import io.github.anyims.config.SimCardProfile
 import io.github.anyims.config.SimProfileStore
 import io.github.anyims.config.SimProfilesSnapshot
+import io.github.anyims.ims.AnyImsService
+import io.github.anyims.net.NetworkEnvironmentMonitor
 import io.github.anyims.util.AnyImsLog
 import java.lang.reflect.Method
 import java.util.concurrent.Callable
@@ -51,10 +53,14 @@ object SimProfileManager {
     private const val DEBOUNCE_INIT_MS = 300L
     private const val DEBOUNCE_READY_MS = 450L
     private const val DEBOUNCE_ABSENT_MS = 700L
+    private const val TRANSIENT_SWITCH_RETRY_DELAY_MS = 1_500L
+    private const val MAX_TRANSIENT_SWITCH_RETRIES = 4
 
     private const val INITIAL_SUB_CALLBACK_SUPPRESS_WINDOW_MS = 1_000L
 
     private val started = AtomicBoolean(false)
+    private val syncInProgress = AtomicBoolean(false)
+    private val completedAnySyncInProcess = AtomicBoolean(false)
     private val suppressInitialSubCallback = AtomicBoolean(false)
 
     @Volatile
@@ -76,6 +82,9 @@ object SimProfileManager {
 
     /** Slots whose card switch was deferred due to active calls > 0. */
     private val deferredCallSwitchSlots = ConcurrentHashMap.newKeySet<Int>()
+
+    /** Bounded per-slot retry count for transient EasyEUICC apply failures. */
+    private val transientApplyRetryCounts = ConcurrentHashMap<Int, Int>()
 
     private val profilesListeners = CopyOnWriteArraySet<(SimProfilesSnapshot) -> Unit>()
 
@@ -330,6 +339,7 @@ object SimProfileManager {
         if (!deleted) {
             return DeleteProfileOutcome(DeleteProfileStatus.NOT_FOUND, key)
         }
+        AutoDataSimController.onProfileDeleted(ctx, key)
         AnyImsLog.i(TAG, "Deleted inactive card profile ${SimCardIdentity.formatForLog(key)}")
         emitSnapshotLocked(ctx, force = true)
         return DeleteProfileOutcome(DeleteProfileStatus.DELETED, key)
@@ -382,8 +392,32 @@ object SimProfileManager {
         }
     }
 
+    internal fun isStarted(): Boolean = started.get()
+
+    internal fun isSyncInProgress(): Boolean = syncInProgress.get()
+
+    internal fun hasCompletedAnySyncInProcess(): Boolean = completedAnySyncInProcess.get()
+
     internal fun isSlotSyncedInCurrentProcess(slotId: Int): Boolean {
         return syncedSlotsInProcess.contains(slotId)
+    }
+
+    internal fun isSlotPendingCardSwitch(context: Context, slotId: Int, liveCardKey: String): Boolean {
+        val ctx = context.applicationContext
+        if (!SimProfileStore.isAutoSwitchEnabled(ctx)) return false
+        if (deferredCallSwitchSlots.contains(slotId)) return false
+        val bound = SimProfileStore.getBoundCardKey(ctx, slotId) ?: return false
+        return bound != liveCardKey
+    }
+
+    internal fun hasAnyCardMismatchPending(context: Context): Boolean {
+        val ctx = context.applicationContext
+        if (!SimProfileStore.isAutoSwitchEnabled(ctx)) return false
+        val modemCount = queryModemCount(ctx)
+        for (slotId in 0 until modemCount) {
+            if (hasCardMismatchPending(ctx, slotId)) return true
+        }
+        return false
     }
 
     /**
@@ -567,179 +601,263 @@ object SimProfileManager {
         reason: String,
         applyRuntime: Boolean
     ): SimProfilesSnapshot {
-        val nowMs = System.currentTimeMillis()
+        syncInProgress.set(true)
+        var anyCardSwitched = false
+        val snap: SimProfilesSnapshot
+        try {
+            val nowMs = System.currentTimeMillis()
 
-        // Phase 1 (OUTSIDE SimProfileStore.lock): Gather all Telephony/Binder inputs first
-        val (activeBySlot, inactiveSubs) = readDeviceSubscriptions(ctx)
-        updateLiveActiveKeysFromObservation(activeBySlot)
+            // Phase 1 (OUTSIDE SimProfileStore.lock): Gather all Telephony/Binder inputs first
+            val (activeBySlot, inactiveSubs) = readDeviceSubscriptions(ctx)
+            updateLiveActiveKeysFromObservation(activeBySlot)
 
-        val modemCount = queryModemCount(ctx)
-        val preScanBoundSlots = SimProfileStore.getAllBoundCardKeys(ctx).keys
-        val preScanSlots = LinkedHashSet<Int>().apply {
-            for (s in 0 until modemCount) add(s)
-            addAll(activeBySlot.keys)
-            addAll(preScanBoundSlots)
-        }
-        val activeCallsBySlot = HashMap<Int, Int>(preScanSlots.size)
-        for (slotId in preScanSlots) {
-            activeCallsBySlot[slotId] = getActiveCallCountForSlot(ctx, slotId)
-        }
-        val liveActiveCardKeys = activeSlotCardKeys.values.toSet()
-
-        // Phase 2 (INSIDE SimProfileStore.lock): Pure-JVM policy evaluation + atomic commit so
-        // concurrent recordSlotConfigMutation / deleteProfile updates can NEVER be clobbered.
-        val decisions = SimProfileStore.withAtomicTransaction(ctx) { state ->
-            val managedSlots = LinkedHashSet<Int>(preScanSlots).apply {
-                addAll(state.boundCardKeys.keys)
+            val modemCount = queryModemCount(ctx)
+            val preScanBoundSlots = SimProfileStore.getAllBoundCardKeys(ctx).keys
+            val preScanSlots = LinkedHashSet<Int>().apply {
+                for (s in 0 until modemCount) add(s)
+                addAll(activeBySlot.keys)
+                addAll(preScanBoundSlots)
             }
-            val nextProfiles = LinkedHashMap(state.profiles)
-            val boundUpdates = LinkedHashMap<Int, String?>()
-            val dismissedKeys = LinkedHashSet(state.dismissedCardKeys)
-            val slotDecisions = ArrayList<SlotSwitchDecision>(managedSlots.size)
-
-            // Re-inserted active cards clear any historical dismissal tombstone
-            for (activeKey in liveActiveCardKeys) {
-                dismissedKeys.remove(activeKey)
+            val activeCallsBySlot = HashMap<Int, Int>(preScanSlots.size)
+            for (slotId in preScanSlots) {
+                activeCallsBySlot[slotId] = getActiveCallCountForSlot(ctx, slotId)
             }
+            val liveActiveCardKeys = activeSlotCardKeys.values.toSet()
 
-            for (slotId in managedSlots.sorted()) {
-                val observed = activeBySlot[slotId]
-                val currentSlotCfg = SimCardConfig.fromSlotConfig(AnyImsConfigStore.load(ctx, slotId))
-                val activeCalls = activeCallsBySlot[slotId] ?: 0
-                val decision = SimProfileSwitchPolicy.evaluateSlot(
-                    slotId = slotId,
-                    observed = observed,
-                    boundCardKey = state.boundCardKeys[slotId],
+            // Phase 2 (INSIDE SimProfileStore.lock): Pure-JVM policy evaluation + atomic commit so
+            // concurrent recordSlotConfigMutation / deleteProfile updates can NEVER be clobbered.
+            val decisions = SimProfileStore.withAtomicTransaction(ctx) { state ->
+                val managedSlots = LinkedHashSet<Int>(preScanSlots).apply {
+                    addAll(state.boundCardKeys.keys)
+                }
+                val nextProfiles = LinkedHashMap(state.profiles)
+                val boundUpdates = LinkedHashMap<Int, String?>()
+                val dismissedKeys = LinkedHashSet(state.dismissedCardKeys)
+                val slotDecisions = ArrayList<SlotSwitchDecision>(managedSlots.size)
+
+                // Re-inserted active cards clear any historical dismissal tombstone
+                for (activeKey in liveActiveCardKeys) {
+                    dismissedKeys.remove(activeKey)
+                }
+
+                for (slotId in managedSlots.sorted()) {
+                    val observed = activeBySlot[slotId]
+                    val currentSlotCfg = SimCardConfig.fromSlotConfig(AnyImsConfigStore.load(ctx, slotId))
+                    val activeCalls = activeCallsBySlot[slotId] ?: 0
+                    val decision = SimProfileSwitchPolicy.evaluateSlot(
+                        slotId = slotId,
+                        observed = observed,
+                        boundCardKey = state.boundCardKeys[slotId],
+                        existingProfiles = nextProfiles,
+                        currentSlotConfig = currentSlotCfg,
+                        autoSwitchEnabled = state.autoSwitchEnabled,
+                        activeCallsOnSlot = activeCalls,
+                        nowMs = nowMs
+                    )
+                    slotDecisions.add(decision)
+
+                    decision.updatedPreviousProfile?.let { prevProf ->
+                        nextProfiles[prevProf.cardKey] = prevProf
+                    }
+                    decision.updatedTargetProfile?.let { targetProf ->
+                        nextProfiles[targetProf.cardKey] = targetProf
+                    }
+                    if (decision.newBoundCardKey != state.boundCardKeys[slotId]) {
+                        boundUpdates[slotId] = decision.newBoundCardKey
+                    }
+                }
+
+                // Pre-discover inactive downloaded eSIMs & historical subscriptions (AFTER active slot
+                // evaluation so first-time legacy migration always runs cleanly first).
+                val reconciledProfiles = SimProfileSwitchPolicy.reconcileInactiveSubscriptions(
+                    observedInactive = inactiveSubs,
                     existingProfiles = nextProfiles,
-                    currentSlotConfig = currentSlotCfg,
-                    autoSwitchEnabled = state.autoSwitchEnabled,
-                    activeCallsOnSlot = activeCalls,
+                    activeCardKeys = liveActiveCardKeys,
+                    dismissedCardKeys = dismissedKeys,
                     nowMs = nowMs
                 )
-                slotDecisions.add(decision)
 
-                decision.updatedPreviousProfile?.let { prevProf ->
-                    nextProfiles[prevProf.cardKey] = prevProf
+                val profilesChanged = reconciledProfiles != state.profiles
+                val dismissedChanged = dismissedKeys != state.dismissedCardKeys
+                val mutation = if (profilesChanged || boundUpdates.isNotEmpty() || dismissedChanged) {
+                    SimProfileStore.StoreMutation(
+                        profiles = if (profilesChanged) reconciledProfiles else null,
+                        boundSlotUpdates = boundUpdates,
+                        dismissedKeys = if (dismissedChanged) dismissedKeys else null
+                    )
+                } else {
+                    null
                 }
-                decision.updatedTargetProfile?.let { targetProf ->
-                    nextProfiles[targetProf.cardKey] = targetProf
+                slotDecisions to mutation
+            }
+
+            // Phase 3 (OUTSIDE SimProfileStore.lock): Update tracking sets & execute runtime apply
+            for (decision in decisions) {
+                val slotId = decision.slotId
+                if (decision.action == SlotSwitchActionType.DEFER_ACTIVE_CALL) {
+                    deferredCallSwitchSlots.add(slotId)
+                } else {
+                    deferredCallSwitchSlots.remove(slotId)
                 }
-                if (decision.newBoundCardKey != state.boundCardKeys[slotId]) {
-                    boundUpdates[slotId] = decision.newBoundCardKey
+                if (decision.action != SlotSwitchActionType.HOLD_TRANSIENT_EMPTY &&
+                    decision.action != SlotSwitchActionType.DEFER_ACTIVE_CALL
+                ) {
+                    syncedSlotsInProcess.add(slotId)
                 }
             }
 
-            // Pre-discover inactive downloaded eSIMs & historical subscriptions (AFTER active slot
-            // evaluation so first-time legacy migration always runs cleanly first).
-            val reconciledProfiles = SimProfileSwitchPolicy.reconcileInactiveSubscriptions(
-                observedInactive = inactiveSubs,
-                existingProfiles = nextProfiles,
-                activeCardKeys = liveActiveCardKeys,
-                dismissedCardKeys = dismissedKeys,
-                nowMs = nowMs
-            )
+            // Execute runtime actions (or boot pre-sync slot config updates)
+            for (decision in decisions) {
+                val slotId = decision.slotId
+                when (decision.action) {
+                    SlotSwitchActionType.HOLD_TRANSIENT_EMPTY -> {
+                        if (applyRuntime && decision.shouldSuspendStaleVoWifi) {
+                            AnyImsLog.i(
+                                TAG,
+                                "Slot $slotId transiently absent ($reason) -> suspending stale VoWiFi session without modifying saved profile"
+                            )
+                            VoWiFiSessionManager.suspendStaleSessionOnSimAbsent(slotId)
+                        }
+                    }
 
-            val profilesChanged = reconciledProfiles != state.profiles
-            val dismissedChanged = dismissedKeys != state.dismissedCardKeys
-            val mutation = if (profilesChanged || boundUpdates.isNotEmpty() || dismissedChanged) {
-                SimProfileStore.StoreMutation(
-                    profiles = if (profilesChanged) reconciledProfiles else null,
-                    boundSlotUpdates = boundUpdates,
-                    dismissedKeys = if (dismissedChanged) dismissedKeys else null
-                )
-            } else {
-                null
-            }
-            slotDecisions to mutation
-        }
-
-        // Phase 3 (OUTSIDE SimProfileStore.lock): Update tracking sets & execute runtime apply
-        for (decision in decisions) {
-            val slotId = decision.slotId
-            if (decision.action == SlotSwitchActionType.DEFER_ACTIVE_CALL) {
-                deferredCallSwitchSlots.add(slotId)
-            } else {
-                deferredCallSwitchSlots.remove(slotId)
-            }
-            if (decision.action != SlotSwitchActionType.HOLD_TRANSIENT_EMPTY &&
-                decision.action != SlotSwitchActionType.DEFER_ACTIVE_CALL
-            ) {
-                syncedSlotsInProcess.add(slotId)
-            }
-        }
-
-        // Execute runtime actions (or boot pre-sync slot config updates)
-        for (decision in decisions) {
-            val slotId = decision.slotId
-            when (decision.action) {
-                SlotSwitchActionType.HOLD_TRANSIENT_EMPTY -> {
-                    if (applyRuntime && decision.shouldSuspendStaleVoWifi) {
+                    SlotSwitchActionType.MIGRATE_FROM_LEGACY_SLOT -> {
+                        val p = decision.updatedTargetProfile
                         AnyImsLog.i(
                             TAG,
-                            "Slot $slotId transiently absent ($reason) -> suspending stale VoWiFi session without modifying saved profile"
+                            "Slot $slotId migrated legacy config -> ${SimCardIdentity.formatForLog(decision.targetCardKey, p?.iccidTail.orEmpty())} " +
+                                "[${p?.effectiveLabel}] (voWifi=${p?.config?.enabled}, cellBlock=${p?.config?.disableCellularSearch})"
                         )
-                        VoWiFiSessionManager.suspendStaleSessionOnSimAbsent(slotId)
+                        if (applyRuntime) {
+                            reconcileSameCardRuntimeLocked(ctx, slotId, activeBySlot[slotId]?.subId ?: -1, reason)
+                        }
                     }
-                }
 
-                SlotSwitchActionType.MIGRATE_FROM_LEGACY_SLOT -> {
-                    val p = decision.updatedTargetProfile
-                    AnyImsLog.i(
-                        TAG,
-                        "Slot $slotId migrated legacy config -> ${SimCardIdentity.formatForLog(decision.targetCardKey, p?.iccidTail.orEmpty())} " +
-                            "[${p?.effectiveLabel}] (voWifi=${p?.config?.enabled}, cellBlock=${p?.config?.disableCellularSearch})"
-                    )
-                }
-
-                SlotSwitchActionType.DEFER_ACTIVE_CALL -> {
-                    val p = decision.updatedTargetProfile
-                    AnyImsLog.w(
-                        TAG,
-                        "Slot $slotId card changed -> ${SimCardIdentity.formatForLog(decision.targetCardKey, p?.iccidTail.orEmpty())} " +
-                            "during active call ($reason) -> deferring runtime apply until call idle"
-                    )
-                }
-
-                SlotSwitchActionType.SYNC_METADATA_ONLY -> {
-                    val p = decision.updatedTargetProfile
-                    AnyImsLog.i(
-                        TAG,
-                        "Slot $slotId card observed (${SimCardIdentity.formatForLog(decision.targetCardKey, p?.iccidTail.orEmpty())}) " +
-                            "while autoSwitch=false ($reason) -> metadata synced only"
-                    )
-                }
-
-                SlotSwitchActionType.APPLY_NEW_CARD_DEFAULTS,
-                SlotSwitchActionType.APPLY_REMEMBERED_CARD -> {
-                    val targetCfg = decision.targetSlotConfig ?: continue
-                    val targetKey = decision.targetCardKey ?: continue
-                    val p = decision.updatedTargetProfile
-                    AnyImsLog.i(
-                        TAG,
-                        "Slot $slotId card switch [${decision.action}] ($reason): " +
-                            "${SimCardIdentity.formatForLog(decision.previousBoundCardKey)} -> " +
-                            "${SimCardIdentity.formatForLog(targetKey, p?.iccidTail.orEmpty())} [${p?.effectiveLabel}] " +
-                            "(voWifi=${targetCfg.enabled}, cellBlock=${targetCfg.disableCellularSearch}, order=${decision.applyOrder}, applyRuntime=$applyRuntime)"
-                    )
-                    if (!applyRuntime) {
-                        AnyImsConfigStore.saveWithoutProfileSync(ctx, targetCfg.toSlotConfig(slotId))
-                    } else {
-                        applySlotConfigRuntimeLocked(
-                            ctx = ctx,
-                            slotId = slotId,
-                            targetConfig = targetCfg,
-                            applyOrder = decision.applyOrder,
-                            isCardSwitch = true,
-                            cardKey = targetKey
+                    SlotSwitchActionType.DEFER_ACTIVE_CALL -> {
+                        val p = decision.updatedTargetProfile
+                        AnyImsLog.w(
+                            TAG,
+                            "Slot $slotId card changed -> ${SimCardIdentity.formatForLog(decision.targetCardKey, p?.iccidTail.orEmpty())} " +
+                                "during active call ($reason) -> deferring runtime apply until call idle"
                         )
                     }
-                }
 
-                SlotSwitchActionType.KEEP_CURRENT_CARD -> Unit
+                    SlotSwitchActionType.SYNC_METADATA_ONLY -> {
+                        val p = decision.updatedTargetProfile
+                        AnyImsLog.i(
+                            TAG,
+                            "Slot $slotId card observed (${SimCardIdentity.formatForLog(decision.targetCardKey, p?.iccidTail.orEmpty())}) " +
+                                "while autoSwitch=false ($reason) -> metadata synced only"
+                        )
+                    }
+
+                    SlotSwitchActionType.APPLY_NEW_CARD_DEFAULTS,
+                    SlotSwitchActionType.APPLY_REMEMBERED_CARD -> {
+                        val targetCfg = decision.targetSlotConfig ?: continue
+                        val targetKey = decision.targetCardKey ?: continue
+                        val p = decision.updatedTargetProfile
+                        anyCardSwitched = true
+                        AnyImsLog.i(
+                            TAG,
+                            "Slot $slotId card switch [${decision.action}] ($reason): " +
+                                "${SimCardIdentity.formatForLog(decision.previousBoundCardKey)} -> " +
+                                "${SimCardIdentity.formatForLog(targetKey, p?.iccidTail.orEmpty())} [${p?.effectiveLabel}] " +
+                                "(voWifi=${targetCfg.enabled}, cellBlock=${targetCfg.disableCellularSearch}, order=${decision.applyOrder}, applyRuntime=$applyRuntime)"
+                        )
+                        if (!applyRuntime) {
+                            AnyImsConfigStore.saveWithoutProfileSync(ctx, targetCfg.toSlotConfig(slotId))
+                        } else {
+                            applySlotConfigRuntimeLocked(
+                                ctx = ctx,
+                                slotId = slotId,
+                                targetConfig = targetCfg,
+                                applyOrder = decision.applyOrder,
+                                isCardSwitch = true,
+                                cardKey = targetKey
+                            )
+                        }
+                    }
+
+                    SlotSwitchActionType.KEEP_CURRENT_CARD -> {
+                        if (applyRuntime) {
+                            reconcileSameCardRuntimeLocked(ctx, slotId, activeBySlot[slotId]?.subId ?: -1, reason)
+                        }
+                    }
+                }
             }
+
+            if (applyRuntime) {
+                completedAnySyncInProcess.set(true)
+            }
+            snap = emitSnapshotLocked(ctx, force = false)
+        } finally {
+            syncInProgress.set(false)
         }
 
-        return emitSnapshotLocked(ctx, force = false)
+        if (applyRuntime) {
+            AutoDataSimController.onSimProfileSyncCompleted(ctx, anyCardSwitched = anyCardSwitched)
+        }
+        return snap
+    }
+
+    private fun reconcileSameCardRuntimeLocked(
+        ctx: Context,
+        slotId: Int,
+        subId: Int,
+        reason: String
+    ) {
+        val cfg = AnyImsConfigStore.load(ctx, slotId)
+        if (!cfg.enabled && !cfg.disableCellularSearch) return
+
+        val cellSnap = CellularSearchController.getCellularBlockSnapshot(ctx, slotId)
+        val modemEnabled = if (cfg.disableCellularSearch && !cellSnap.isActivelyBlocked) {
+            CellularSearchController.queryHardwareModemEnabledInternal(ctx, slotId)
+        } else {
+            null
+        }
+        val netSnap = NetworkEnvironmentMonitor.currentSnapshot
+        val (recTech, recNet) = netSnap.recommendForSlot(
+            targetSubId = subId,
+            allowCrossSim = cfg.allowCrossSim,
+            allowSameSimCellular = cfg.allowSameSimCellular
+        )
+        val hasUsable = cfg.mockLoopbackMode ||
+            (recTech != android.telephony.ims.stub.ImsRegistrationImplBase.REGISTRATION_TECH_NONE && recNet != null)
+
+        val action = SlotRuntimeReconcilePolicy.decideForSameCard(
+            persistedVoWifiEnabled = cfg.enabled,
+            persistedCellularBlocked = cfg.disableCellularSearch,
+            voWifiControllerCreated = VoWiFiSessionManager.hasController(slotId),
+            voWifiHasUsableTransport = hasUsable,
+            voWifiImsServiceBound = AnyImsService.slots[slotId] != null,
+            modemCurrentlyEnabled = modemEnabled,
+            cellularBlockCurrentlyActive = cellSnap.isActivelyBlocked,
+            inEmergencyRestoreWindow = CellularSearchController.isEmergencyRestoreActiveInternal(ctx),
+            hasActiveCall = getActiveCallCountForSlot(ctx, slotId) > 0
+        )
+
+        if (action == SlotRuntimeReconcileAction.NO_OP) return
+        AnyImsLog.i(
+            TAG,
+            "Slot $slotId same-card runtime reconcile ($reason) -> $action " +
+                "(voWifi=${cfg.enabled}, cellBlock=${cfg.disableCellularSearch}, bound=${AnyImsService.slots[slotId] != null}, hasUsable=$hasUsable)"
+        )
+
+        when (action) {
+            SlotRuntimeReconcileAction.RECONCILE_CELLULAR_ONLY -> {
+                CellularSearchController.reconcilePersistedBlockIfDrifted(ctx, slotId, "sameCard($reason)")
+            }
+
+            SlotRuntimeReconcileAction.RECONCILE_VOWIFI_ONLY -> {
+                VoWiFiSessionManager.reconcilePersistedSlotRuntime(ctx, slotId, "sameCard($reason)")
+            }
+
+            SlotRuntimeReconcileAction.RECONCILE_CELLULAR_THEN_VOWIFI -> {
+                CellularSearchController.reconcilePersistedBlockIfDrifted(ctx, slotId, "sameCard($reason)")
+                VoWiFiSessionManager.reconcilePersistedSlotRuntime(ctx, slotId, "sameCard($reason)")
+            }
+
+            SlotRuntimeReconcileAction.NO_OP -> Unit
+        }
     }
 
     private data class ApplyRuntimeResult(
@@ -846,10 +964,45 @@ object SimProfileManager {
             }
         }
 
-        // Reconcile any rejected/reverted toggle back into SimProfileStore so store & slot never diverge
-        val actualAfter = SimCardConfig.fromSlotConfig(AnyImsConfigStore.load(ctx, slotId))
-        if (actualAfter != normTarget) {
-            SimProfileStore.updateProfileConfigIfPresent(ctx, cardKey, actualAfter)
+        val postApply = SimProfileSwitchPolicy.decidePostApplyReconcile(
+            isCardSwitch = isCardSwitch,
+            voWifiOutcomeStatus = voWifiOutcome?.status,
+            cellularState = cellSnap?.state
+        )
+
+        if (postApply.shouldPersistRevertToProfile) {
+            // Reconcile permanent rejections (e.g. UNSUPPORTED_NO_EPDG / UNSUPPORTED baseband)
+            // or explicit user-edit failures back into SimProfileStore so store & slot stay aligned.
+            val actualAfter = SimCardConfig.fromSlotConfig(AnyImsConfigStore.load(ctx, slotId))
+            if (actualAfter != normTarget) {
+                SimProfileStore.updateProfileConfigIfPresent(ctx, cardKey, actualAfter)
+            }
+            transientApplyRetryCounts.remove(slotId)
+        } else if (postApply.shouldScheduleTransientRetry) {
+            // Preserve intended VoWiFi enabled flag on transient EasyEUICC mid-switch failure and
+            // retry cleanly once Telephony/CarrierConfig settles (never corrupt saved profile!).
+            AnyImsConfigStore.saveWithoutProfileSync(ctx, normTarget.toSlotConfig(slotId))
+            val retryCount = (transientApplyRetryCounts[slotId] ?: 0) + 1
+            if (retryCount <= MAX_TRANSIENT_SWITCH_RETRIES) {
+                transientApplyRetryCounts[slotId] = retryCount
+                AnyImsLog.w(
+                    TAG,
+                    "Slot $slotId transient VoWiFi apply failure during card switch (${voWifiOutcome?.message}); " +
+                        "preserving saved profile and scheduling retry #$retryCount/$MAX_TRANSIENT_SWITCH_RETRIES"
+                )
+                scheduleSync(
+                    ctx,
+                    "retryTransientSwitch(slot=$slotId,#$retryCount)",
+                    delayMs = TRANSIENT_SWITCH_RETRY_DELAY_MS
+                )
+            } else {
+                AnyImsLog.w(
+                    TAG,
+                    "Slot $slotId transient VoWiFi apply retries exhausted ($MAX_TRANSIENT_SWITCH_RETRIES); saved profile preserved"
+                )
+            }
+        } else {
+            transientApplyRetryCounts.remove(slotId)
         }
 
         return ApplyRuntimeResult(voWifiOutcome = voWifiOutcome, cellularSnapshot = cellSnap)

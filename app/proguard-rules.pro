@@ -7,6 +7,7 @@
 -keep class io.github.anyims.ui.SlotDetailActivity { *; }
 -keep class io.github.anyims.ui.SimProfilesActivity { *; }
 -keep class io.github.anyims.engine.BootReceiver { *; }
+-keep class io.github.anyims.engine.SimEventWakeReceiver { *; }
 -keep class io.github.anyims.engine.VoWiFiAlarmReceiver { *; }
 -keep class io.github.anyims.net.StandbyNetworkWakeReceiver { *; }
 -keep class io.github.anyims.poc.PocControlReceiver { *; }

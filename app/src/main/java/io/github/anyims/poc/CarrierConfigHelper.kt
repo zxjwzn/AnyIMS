@@ -3,10 +3,12 @@ package io.github.anyims.poc
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.telephony.CarrierConfigManager
 import android.telephony.SubscriptionManager
 import io.github.anyims.ims.IwlanServiceStateBridge
 import io.github.anyims.util.AnyImsLog
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Applies/clears per-slot CarrierConfig overrides using Android's privileged
@@ -28,6 +30,18 @@ object CarrierConfigHelper {
     const val ANYIMS_NETWORK_SERVICE_CLASS: String = "io.github.anyims.ims.AnyImsNetworkService"
     const val ANYIMS_QUALIFIED_NETWORKS_SERVICE_CLASS: String =
         "io.github.anyims.ims.AnyImsQualifiedNetworksService"
+
+    private const val SELF_OVERRIDE_SUPPRESS_WINDOW_MS = 2_000L
+    private val lastSelfOverrideElapsedMs = ConcurrentHashMap<Int, Long>()
+
+    internal fun isRecentSelfOverride(
+        slotId: Int,
+        nowElapsedMs: Long = SystemClock.elapsedRealtime()
+    ): Boolean {
+        val last = lastSelfOverrideElapsedMs[slotId] ?: return false
+        val elapsed = nowElapsedMs - last
+        return elapsed in 0L until SELF_OVERRIDE_SUPPRESS_WINDOW_MS
+    }
 
     /**
      * Pure helper returning the package/class service override entries applied when VoWiFi is
@@ -103,6 +117,7 @@ object CarrierConfigHelper {
                 Boolean::class.javaPrimitiveType
             )
             // persistent = false during PoC 1 so a reboot automatically restores clean stock state!
+            lastSelfOverrideElapsedMs[slotId] = SystemClock.elapsedRealtime()
             method.invoke(ccm, subId, overrides, false)
             AnyImsLog.i(
                 TAG,

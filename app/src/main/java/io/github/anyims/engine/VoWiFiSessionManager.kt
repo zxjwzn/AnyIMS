@@ -62,6 +62,7 @@ object VoWiFiSessionManager {
         NetworkEnvironmentMonitor.ensureStarted(ctx)
         CellularSearchController.ensureStarted(ctx)
         SimProfileManager.ensureStarted(ctx)
+        AutoDataSimController.ensureStarted(ctx)
         if (initialized.compareAndSet(false, true)) {
             NetworkEnvironmentMonitor.addListener { snapshot ->
                 for (ctrl in controllers.values) {
@@ -410,6 +411,28 @@ object VoWiFiSessionManager {
         return controllers[slotId]?.statusSnapshot?.activeCalls ?: 0
     }
 
+    internal fun hasController(slotId: Int): Boolean {
+        return controllers.containsKey(slotId)
+    }
+
+    /**
+     * Reconciles a slot whose persisted `enabled=true` config is already bound to the active card
+     * (e.g. after cold start, process kill during standby, app open, or CarrierConfig reload).
+     */
+    internal fun reconcilePersistedSlotRuntime(context: Context, slotId: Int, reason: String) {
+        val ctx = context.applicationContext
+        ensureInitialized(ctx)
+        val cfg = AnyImsConfigStore.load(ctx, slotId)
+        if (!cfg.enabled) {
+            syncStandbyNetworkWake(ctx)
+            return
+        }
+        val snap = NetworkEnvironmentMonitor.currentSnapshot
+        val ctrl = getOrCreateController(slotId)
+        ctrl.reconcileEnabledRuntime(snap, reason)
+        syncStandbyNetworkWake(ctx, snap)
+    }
+
     // ---- Hooks invoked by AnyImsService & SoftMmTelFeature ----
 
     fun onImsSlotBound(context: Context, ctx: AnyImsService.SlotContext) {
@@ -434,6 +457,7 @@ object VoWiFiSessionManager {
         controllers[slotId]?.onActiveCallCountChanged(activeCalls)
         CellularSearchController.onActiveCallCountChanged(slotId, activeCalls)
         SimProfileManager.onActiveCallCountChanged(slotId, activeCalls)
+        AutoDataSimController.onActiveCallCountChanged(activeCalls)
     }
 
     // ---- Hooks invoked by DozeKeepalive / Standby Wake Receivers ----
@@ -455,7 +479,7 @@ object VoWiFiSessionManager {
         ensureInitialized(appCtx)
         DozeKeepaliveManager.onStandbyWakeTriggered()
         val enabledSlots = collectManagedSlotIds().filter { AnyImsConfigStore.load(appCtx, it).enabled }
-        val snap = NetworkEnvironmentMonitor.refreshNow()
+        val snap = NetworkEnvironmentMonitor.refreshNow(notifyListeners = false)
         if (enabledSlots.isEmpty()) {
             syncStandbyNetworkWake(appCtx, snap)
             AnyImsLog.i(TAG, "Standby network wake received with no enabled slots -> ignoring")

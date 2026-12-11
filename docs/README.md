@@ -28,6 +28,7 @@ docs/
         ├── sim_profiles.md                    # [L2 Activity] 已记忆的 SIM 卡管理（SimProfilesActivity）
         ├── sim_profiles/
         │   └── sim_profile_edit_sheet.md      # [L3 BottomSheet] 编辑 SIM 卡配置（SimProfileEditBottomSheet）
+        ├── auto_data_sim.md                   # [L2 Activity] 自动切换上网卡与优先级（AutoDataSimActivity）
         ├── permission_guide.md                # [L2 BottomSheet] 权限与特权环境向导（PermissionGuideBottomSheet）
         └── about.md                           # [L2 BottomSheet] 关于 AnyIMS 与架构保障（AboutBottomSheet）
 ```
@@ -86,6 +87,8 @@ flowchart TD
     Diag -- "点击筛选与导出" --> LogSheet["[L2 Sheet] LogFilterBottomSheet<br/>pages/diagnostics/log_detail_sheet.md"]
 
     Settings -- "点击已记忆的 SIM 卡" --> SimProfilesAct["[L2 Activity] SimProfilesActivity<br/>pages/settings/sim_profiles.md"]
+    Settings -- "点击自动切换上网卡" --> AutoDataAct["[L2 Activity] AutoDataSimActivity<br/>pages/settings/auto_data_sim.md"]
+    AutoDataAct -- "点击添加历史卡" --> AutoDataPicker["[L3 Sheet] AutoDataSimPickerBottomSheet<br/>pages/settings/auto_data_sim.md"]
     Settings -- "点击权限与特权向导" --> PermSheet["[L2 Sheet] PermissionGuideBottomSheet<br/>pages/settings/permission_guide.md"]
     Settings -- "点击关于 AnyIMS" --> AboutSheet["[L2 Sheet] AboutBottomSheet<br/>pages/settings/about.md"]
 

@@ -220,6 +220,7 @@ object CellularSearchController {
                 }
             }
             SimProfileManager.onActiveCallCountChanged(slotId = -1, activeCalls = 0)
+            AutoDataSimController.onActiveCallCountChanged(activeCalls = 0)
         }
     }
 
@@ -1564,6 +1565,46 @@ object CellularSearchController {
 
     internal fun isCallActiveForSlotInternal(context: Context, slotId: Int): Boolean {
         return isCallActiveForSlot(context, slotId)
+    }
+
+    internal fun queryHardwareModemEnabledInternal(context: Context, slotId: Int): Boolean? {
+        val baseTm = baseTelephony(context.applicationContext) ?: return null
+        return queryModemEnabledForSlot(baseTm, slotId)
+    }
+
+    internal fun isEmergencyRestoreActiveInternal(context: Context): Boolean {
+        return isEmergencyRestoreActive(context.applicationContext)
+    }
+
+    /**
+     * Reconciles a persisted `disableCellularSearch = true` slot whose logical modem drifted back
+     * to enabled while the AnyIMS process was dead (e.g., after an EasyEUICC reset or RIL restart).
+     */
+    internal fun reconcilePersistedBlockIfDrifted(
+        context: Context,
+        slotId: Int,
+        reason: String = "coldStartReconcile"
+    ): CellularBlockSnapshot {
+        val ctx = context.applicationContext
+        ensureStarted(ctx)
+        val future = serialExecutor.submit(Callable {
+            refreshCallStateListenersLocked(ctx)
+            reconcileSlotLocked(
+                ctx = ctx,
+                slotId = slotId,
+                reason = reason,
+                persistRevertOnUnsupported = false
+            )
+        })
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return getCellularBlockSnapshot(ctx, slotId)
+        }
+        return try {
+            future.get()
+        } catch (t: Throwable) {
+            AnyImsLog.e(TAG, "reconcilePersistedBlockIfDrifted(slot=$slotId) failed", t)
+            getCellularBlockSnapshot(ctx, slotId)
+        }
     }
 
     @SuppressLint("MissingPermission")

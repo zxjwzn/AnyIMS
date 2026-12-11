@@ -6,8 +6,10 @@ import android.content.Intent
 import android.telephony.ims.feature.MmTelFeature
 import android.telephony.ims.stub.ImsRegistrationImplBase
 import io.github.anyims.config.AnyImsConfigStore
+import io.github.anyims.config.AutoDataSimMode
 import io.github.anyims.config.SimCardIdentity
 import io.github.anyims.config.SimProfileStore
+import io.github.anyims.engine.AutoDataSimController
 import io.github.anyims.engine.BootReceiver
 import io.github.anyims.engine.SimProfileManager
 import io.github.anyims.engine.VoWiFiSessionManager
@@ -28,6 +30,7 @@ class PocControlReceiver : BroadcastReceiver() {
         const val ACTION_BOOT_RESTORE = "io.github.anyims.ACTION_BOOT_RESTORE"
         const val ACTION_SET_CELLULAR_BLOCK = "io.github.anyims.ACTION_SET_CELLULAR_BLOCK"
         const val ACTION_RESTORE_ALL_CELLULAR = "io.github.anyims.ACTION_RESTORE_ALL_CELLULAR"
+        const val ACTION_SET_AUTO_DATA_SIM = "io.github.anyims.ACTION_SET_AUTO_DATA_SIM"
 
         // PoC 1 manual/mock diagnostic actions (still supported for testing)
         const val ACTION_REGISTER = "io.github.anyims.ACTION_REGISTER"
@@ -49,6 +52,7 @@ class PocControlReceiver : BroadcastReceiver() {
         if (action == ACTION_BOOT_RESTORE) {
             AnyImsLog.init(appCtx)
             SimProfileManager.cancelPendingAutoSyncForBoot()
+            AutoDataSimController.cancelPendingAutoEvalForBoot()
         } else {
             VoWiFiSessionManager.ensureInitialized(appCtx)
         }
@@ -88,6 +92,33 @@ class PocControlReceiver : BroadcastReceiver() {
             ACTION_RESTORE_ALL_CELLULAR -> {
                 VoWiFiSessionManager.restoreAllCellularSearch(context)
                 AnyImsLog.i("CtrlRecv", "ACTION_RESTORE_ALL_CELLULAR completed")
+            }
+
+            ACTION_SET_AUTO_DATA_SIM -> {
+                if (intent.hasExtra("mode")) {
+                    val mode = AutoDataSimMode.fromStoredName(intent.getStringExtra("mode"))
+                    AutoDataSimController.setMode(context, mode)
+                }
+                if (intent.hasExtra("skip_blocked")) {
+                    AutoDataSimController.setSkipCellularBlocked(
+                        context,
+                        intent.getBooleanExtra("skip_blocked", true)
+                    )
+                }
+                if (intent.hasExtra("priority")) {
+                    val raw = intent.getStringExtra("priority").orEmpty()
+                    val keys = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    AutoDataSimController.setPriorityCardKeys(context, keys)
+                }
+                if (intent.getBooleanExtra("apply_now", false)) {
+                    val snap = AutoDataSimController.applyNow(context)
+                    AnyImsLog.i(
+                        "CtrlRecv",
+                        "ACTION_SET_AUTO_DATA_SIM applyNow -> state=${snap.state} " +
+                            "dds=${snap.currentDefaultDataSubId} target=${snap.resolvedTargetSubId} " +
+                            "err=${snap.lastError.ifEmpty { "(none)" }}"
+                    )
+                }
             }
 
             ACTION_ENABLE_VOWIFI -> {
@@ -203,6 +234,18 @@ class PocControlReceiver : BroadcastReceiver() {
         AnyImsLog.i(
             "Status",
             "SimProfiles: autoSwitch=${profilesSnap.autoSwitchEnabled} remembered=${profilesSnap.profiles.size} active=[$activeSummary]"
+        )
+        val autoDataSnap = AutoDataSimController.getSnapshot(context)
+        val prioritySummary = autoDataSnap.config.priorityCardKeys.mapIndexed { idx, key ->
+            val p = profileByKey[key]
+            "#${idx + 1}=${SimCardIdentity.formatForLog(key, p?.iccidTail.orEmpty())}"
+        }.joinToString(", ").ifEmpty { "(empty)" }
+        AnyImsLog.i(
+            "Status",
+            "AutoDataSim: mode=${autoDataSnap.config.mode} skipBlocked=${autoDataSnap.config.skipCellularBlockedCards} " +
+                "state=${autoDataSnap.state} curDds=${autoDataSnap.currentDefaultDataSubId} " +
+                "target=${autoDataSnap.resolvedTargetSubId} priority=[$prioritySummary] " +
+                "reason=${autoDataSnap.lastReason.ifEmpty { "(none)" }} err=${autoDataSnap.lastError.ifEmpty { "(none)" }}"
         )
         for (slot in 0..1) {
             val st = VoWiFiSessionManager.getSlotStatus(context, slot)

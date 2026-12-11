@@ -168,6 +168,7 @@
     <string name="settings_sim_profiles_subtitle_count">已记忆 %1$d 张（%2$d 张使用中）</string>
     <string name="settings_sim_profiles_subtitle_count_paused">已记忆 %1$d 张 · 自动切卡已关闭</string>
     <string name="settings_sim_profiles_subtitle_empty">暂无已记忆 SIM 卡</string>
+    <string name="settings_auto_data_sim_title">自动切换上网卡</string>
     <string name="settings_boot_restore_title">开机自动开启</string>
     <string name="settings_boot_restore_status_active">重启后自动开启：%1$s</string>
     <string name="settings_boot_restore_status_none">重启后自动恢复已开启的卡槽</string>
@@ -229,4 +230,33 @@
     <string name="sheet_sim_edit_collapse">收起</string>
     <string name="sheet_sim_edit_save_failed">保存失败：%1$s</string>
     <string name="sheet_sim_edit_already_default">已是默认参数</string>
+
+    <!-- Auto Data SIM Priority (L2 Activity & L3 Picker Sheet) -->
+    <string name="auto_data_sim_title">自动切换上网卡</string>
+    <string name="auto_data_sim_enable_title">启用自动切换</string>
+    <string name="auto_data_sim_action_apply_now">应用</string>
+    <string name="auto_data_sim_mode_on_change">仅换卡/切卡时</string>
+    <string name="auto_data_sim_mode_always">始终覆盖</string>
+    <string name="auto_data_sim_skip_blocked_title">跳过禁搜网卡</string>
+    <string name="auto_data_sim_priority_header">优先级</string>
+    <string name="auto_data_sim_priority_header_count">优先级（%1$d）</string>
+    <string name="auto_data_sim_add_card">添加</string>
+    <string name="auto_data_sim_empty_title">暂无优先级卡</string>
+    <string name="auto_data_sim_rank_badge">%1$d</string>
+    <string name="auto_data_sim_drag_desc">拖动排序</string>
+    <string name="auto_data_sim_move_up">上移</string>
+    <string name="auto_data_sim_move_down">下移</string>
+    <string name="auto_data_sim_remove">移除</string>
+    <string name="auto_data_sim_added_snackbar">已添加 %1$d 张</string>
+    <string name="auto_data_sim_removed_snackbar">已移除「%1$s」</string>
+    <string name="auto_data_sim_apply_off_snackbar">请先开启自动切换</string>
+    <string name="auto_data_sim_apply_empty_snackbar">请先添加 SIM 卡</string>
+    <string name="auto_data_sim_apply_matched_snackbar">已按最高优先级生效</string>
+    <string name="auto_data_sim_apply_no_match_snackbar">当前无匹配的可用卡</string>
+    <string name="auto_data_sim_apply_deferred_snackbar">通话结束后自动切换</string>
+    <string name="auto_data_sim_apply_failed_snackbar">切换失败：%1$s</string>
+    <string name="auto_data_sim_picker_title">添加历史卡</string>
+    <string name="auto_data_sim_picker_empty_title">暂无可添加的卡</string>
+    <string name="auto_data_sim_picker_confirm_zero">添加</string>
+    <string name="auto_data_sim_picker_confirm_count">添加 (%1$d)</string>
 </resources>

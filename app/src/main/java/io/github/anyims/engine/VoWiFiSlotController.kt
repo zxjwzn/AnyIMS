@@ -63,6 +63,7 @@ class VoWiFiSlotController(
     private var carrierOverrideApplied: Boolean = false
     private var releasedServiceGen: Long = -1L
     private var deferredReleaseFuture: ScheduledFuture<*>? = null
+    private var unexpectedUnbindRecoverFuture: ScheduledFuture<*>? = null
     private var lastKnownSubId: Int = -1
 
     private var activeTunnel: EspTunnel? = null
@@ -77,6 +78,7 @@ class VoWiFiSlotController(
     companion object {
         const val UNSUPPORTED_CARRIER_PREFIX = "UNSUPPORTED_CARRIER_NO_EPDG:"
         private const val CARRIER_RELEASE_GRACE_MS = 3_000L
+        private const val UNEXPECTED_UNBIND_RECOVER_DELAY_MS = 1_500L
     }
 
     @Volatile
@@ -91,6 +93,7 @@ class VoWiFiSlotController(
             } else {
                 slotCtx?.serviceGeneration?.let { releasedServiceGen = it }
                 cancelDeferredReleaseLocked()
+                cancelUnexpectedUnbindRecoverLocked()
             }
             publishStatusLocked()
         }
@@ -104,6 +107,7 @@ class VoWiFiSlotController(
 
             if (!newConfig.enabled) {
                 cancelDeferredReleaseLocked()
+                cancelUnexpectedUnbindRecoverLocked()
                 cancelPostCellularBlockReconnectLocked()
                 lastError = ""
                 teardownToStateLocked(SlotEngineState.DISABLED, ImsReasonInfo.CODE_LOCAL_POWER_OFF, "VoWiFi disabled by user")
@@ -172,6 +176,7 @@ class VoWiFiSlotController(
                 return@execute
             }
             AnyImsLog.i(tag, "ImsService bound (gen=${ctx.serviceGeneration}, subId=${ctx.subId})")
+            cancelUnexpectedUnbindRecoverLocked()
             slotCtx = ctx
             if (ctx.subId >= 0) lastKnownSubId = ctx.subId
             carrierOverrideApplied = true
@@ -193,6 +198,7 @@ class VoWiFiSlotController(
                 AnyImsLog.i(tag, "Ignoring late onImsSlotReadyOrEnabled for already-released gen=${ctx.serviceGeneration}")
                 return@execute
             }
+            cancelUnexpectedUnbindRecoverLocked()
             slotCtx = ctx
             if (ctx.subId >= 0) lastKnownSubId = ctx.subId
             carrierOverrideApplied = true
@@ -238,8 +244,44 @@ class VoWiFiSlotController(
                 }
                 return@execute
             }
+            val shouldRecover = CarrierOverridePolicy.shouldRecoverUnexpectedUnbind(
+                slotEnabled = config.enabled,
+                carrierOverrideCurrentlyApplied = carrierOverrideApplied
+            )
+            if (shouldRecover) {
+                // Framework dropped our binding unexpectedly (e.g., CarrierConfigLoader reloaded
+                // during an EasyEUICC READY -> LOADED transition and cleared our non-persistent
+                // override). Clear stale carrierOverrideApplied so re-evaluation can re-apply it.
+                carrierOverrideApplied = false
+                scheduleUnexpectedUnbindRecoveryLocked()
+            }
             val nextState = if (config.enabled) SlotEngineState.WAITING_NETWORK else SlotEngineState.DISABLED
             teardownToStateLocked(nextState, ImsReasonInfo.CODE_LOCAL_IMS_SERVICE_DOWN, "ImsService unbound")
+        }
+    }
+
+    /**
+     * Cold-start / app-open / wake runtime reconciliation entry point when persisted slot config
+     * is `enabled = true` but the controller was just created or fell out of sync with ImsService.
+     */
+    internal fun reconcileEnabledRuntime(
+        snapshot: NetworkEnvironmentMonitor.NetworkSnapshot,
+        reason: String
+    ) {
+        ctrlExecutor.execute {
+            config = AnyImsConfigStore.load(appContext, slotId)
+            if (!config.enabled) {
+                publishStatusLocked()
+                return@execute
+            }
+            if (carrierOverrideApplied && slotCtx == null && !CarrierConfigHelper.isRecentSelfOverride(slotId)) {
+                AnyImsLog.i(tag, "Clearing stale carrierOverrideApplied during reconcile ($reason)")
+                carrierOverrideApplied = false
+            }
+            if (engineState == SlotEngineState.DISABLED) {
+                engineState = SlotEngineState.WAITING_NETWORK
+            }
+            evaluateNetworkLocked(snapshot)
         }
     }
 
@@ -601,6 +643,26 @@ class VoWiFiSlotController(
     private fun cancelDeferredReleaseLocked() {
         deferredReleaseFuture?.cancel(false)
         deferredReleaseFuture = null
+    }
+
+    private fun cancelUnexpectedUnbindRecoverLocked() {
+        unexpectedUnbindRecoverFuture?.cancel(false)
+        unexpectedUnbindRecoverFuture = null
+    }
+
+    private fun scheduleUnexpectedUnbindRecoveryLocked() {
+        cancelUnexpectedUnbindRecoverLocked()
+        unexpectedUnbindRecoverFuture = ctrlExecutor.schedule({
+            unexpectedUnbindRecoverFuture = null
+            if (!config.enabled || slotCtx != null || carrierOverrideApplied) {
+                return@schedule
+            }
+            if (SimProfileManager.hasCardMismatchPending(appContext, slotId)) {
+                return@schedule
+            }
+            AnyImsLog.i(tag, "Unexpected ImsService unbind recovery -> re-evaluating VoWiFi transport & CarrierConfig")
+            evaluateNetworkLocked(NetworkEnvironmentMonitor.currentSnapshot)
+        }, UNEXPECTED_UNBIND_RECOVER_DELAY_MS, TimeUnit.MILLISECONDS)
     }
 
     private fun evaluateNetworkLocked(snapshot: NetworkEnvironmentMonitor.NetworkSnapshot) {

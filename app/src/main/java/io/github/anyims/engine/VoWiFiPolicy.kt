@@ -132,6 +132,63 @@ object CarrierOverridePolicy {
             CarrierOverrideAction.RELEASE_IMMEDIATELY
         }
     }
+
+    /**
+     * Returns `true` when `ImsService` unbound unexpectedly while the slot is still enabled and
+     * our CarrierConfig override was believed active (e.g., `CarrierConfigLoader` reloaded during
+     * an EasyEUICC `READY -> LOADED` transition and wiped our non-persistent override).
+     */
+    fun shouldRecoverUnexpectedUnbind(
+        slotEnabled: Boolean,
+        carrierOverrideCurrentlyApplied: Boolean
+    ): Boolean = slotEnabled && carrierOverrideCurrentlyApplied
+}
+
+enum class SlotRuntimeReconcileAction {
+    NO_OP,
+    RECONCILE_CELLULAR_ONLY,
+    RECONCILE_VOWIFI_ONLY,
+    RECONCILE_CELLULAR_THEN_VOWIFI
+}
+
+/**
+ * Pure-JVM cold-start / app-open / wake reconciliation policy for slots whose persisted card
+ * binding (`boundCardKey`) already matches the currently active SIM/eSIM (`KEEP_CURRENT_CARD`).
+ *
+ * Ensures that after process death, standby kills, or modem/CarrierConfig reloads, reopening the
+ * app or waking via static broadcast automatically restores drifted cellular blocking and/or
+ * reconnects enabled VoWiFi slots without waiting for an unrelated network change.
+ */
+object SlotRuntimeReconcilePolicy {
+    fun decideForSameCard(
+        persistedVoWifiEnabled: Boolean,
+        persistedCellularBlocked: Boolean,
+        voWifiControllerCreated: Boolean,
+        voWifiHasUsableTransport: Boolean,
+        voWifiImsServiceBound: Boolean,
+        modemCurrentlyEnabled: Boolean?,
+        cellularBlockCurrentlyActive: Boolean,
+        inEmergencyRestoreWindow: Boolean,
+        hasActiveCall: Boolean
+    ): SlotRuntimeReconcileAction {
+        val needsCellular = persistedCellularBlocked &&
+            !inEmergencyRestoreWindow &&
+            !hasActiveCall &&
+            !cellularBlockCurrentlyActive &&
+            modemCurrentlyEnabled == true
+
+        val needsVoWifi = persistedVoWifiEnabled && (
+            !voWifiControllerCreated ||
+                (voWifiHasUsableTransport && !voWifiImsServiceBound)
+            )
+
+        return when {
+            needsCellular && needsVoWifi -> SlotRuntimeReconcileAction.RECONCILE_CELLULAR_THEN_VOWIFI
+            needsCellular -> SlotRuntimeReconcileAction.RECONCILE_CELLULAR_ONLY
+            needsVoWifi -> SlotRuntimeReconcileAction.RECONCILE_VOWIFI_ONLY
+            else -> SlotRuntimeReconcileAction.NO_OP
+        }
+    }
 }
 
 data class ActiveTransportBinding(

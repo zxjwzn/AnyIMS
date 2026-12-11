@@ -13,11 +13,14 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import io.github.anyims.R
 import io.github.anyims.config.AnyImsConfigStore
+import io.github.anyims.config.AutoDataSimSnapshot
 import io.github.anyims.config.SimProfilesSnapshot
 import io.github.anyims.databinding.FragmentSettingsBinding
+import io.github.anyims.engine.AutoDataSimController
 import io.github.anyims.engine.SimProfileManager
 import io.github.anyims.engine.SlotStatusSnapshot
 import io.github.anyims.engine.VoWiFiSessionManager
+import io.github.anyims.ui.model.AutoDataSimUiMapper
 import io.github.anyims.ui.model.BadgeTone
 import io.github.anyims.ui.model.ClickDebouncer
 import io.github.anyims.ui.model.HealthSeverity
@@ -49,6 +52,15 @@ class SettingsFragment : Fragment(), ScrollableTab {
         mainHandler.post {
             if (isAdded && _binding != null) {
                 refreshSimProfilesSummary(snapshot)
+                refreshAutoDataSimSummary(profilesSnapshot = snapshot)
+            }
+        }
+    }
+
+    private val autoDataListener: (AutoDataSimSnapshot) -> Unit = { snapshot ->
+        mainHandler.post {
+            if (isAdded && _binding != null) {
+                refreshAutoDataSimSummary(autoSnapshot = snapshot)
             }
         }
     }
@@ -91,6 +103,12 @@ class SettingsFragment : Fragment(), ScrollableTab {
             startActivity(SimProfilesActivity.createIntent(ctx))
         }
 
+        binding.rowAutoDataSim.setOnClickListener {
+            if (!debouncer.tryAcquire("settings_open_auto_data_sim")) return@setOnClickListener
+            val ctx = context ?: return@setOnClickListener
+            startActivity(AutoDataSimActivity.createIntent(ctx))
+        }
+
         binding.cardBootRestoreInfo.setOnClickListener {
             binding.switchBootRestore.toggle()
         }
@@ -109,6 +127,7 @@ class SettingsFragment : Fragment(), ScrollableTab {
         super.onStart()
         VoWiFiSessionManager.addStatusListener(statusListener)
         SimProfileManager.addProfilesListener(profilesListener)
+        AutoDataSimController.addListener(autoDataListener)
         refreshAll()
     }
 
@@ -120,6 +139,7 @@ class SettingsFragment : Fragment(), ScrollableTab {
     override fun onStop() {
         VoWiFiSessionManager.removeStatusListener(statusListener)
         SimProfileManager.removeProfilesListener(profilesListener)
+        AutoDataSimController.removeListener(autoDataListener)
         mainHandler.removeCallbacksAndMessages(null)
         super.onStop()
     }
@@ -138,6 +158,7 @@ class SettingsFragment : Fragment(), ScrollableTab {
         if (!isAdded || _binding == null) return
         refreshHealthCard()
         refreshSimProfilesSummary()
+        refreshAutoDataSimSummary()
         refreshBootRestoreSummary()
         refreshAboutSubtitle()
     }
@@ -159,6 +180,18 @@ class SettingsFragment : Fragment(), ScrollableTab {
                     summary.activeCount
                 )
         }
+    }
+
+    private fun refreshAutoDataSimSummary(
+        autoSnapshot: AutoDataSimSnapshot? = null,
+        profilesSnapshot: SimProfilesSnapshot? = null
+    ) {
+        val b = _binding ?: return
+        val appCtx = context?.applicationContext ?: return
+        val autoSnap = autoSnapshot ?: AutoDataSimController.getSnapshot(appCtx)
+        val profSnap = profilesSnapshot ?: SimProfileManager.getSnapshot(appCtx)
+        val summary = AutoDataSimUiMapper.summarizeForSettings(autoSnap, profSnap)
+        b.tvAutoDataSimSubtitle.text = summary.subtitle
     }
 
     private fun refreshHealthCard() {
