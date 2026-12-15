@@ -9,6 +9,7 @@
 [![Android 14+](https://img.shields.io/badge/Android-14%2B%20(API%2034%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#-系统要求)
 [![Root Module](https://img.shields.io/badge/Root-KernelSU%20%7C%20Magisk%20%7C%20APatch-6366f1?style=for-the-badge)](#-安装更新与卸载)
 [![No LSPosed](https://img.shields.io/badge/LSPosed-不需要-10b981?style=for-the-badge)](#-核心亮点)
+[![LINUX DO](https://img.shields.io/badge/Community-LINUX%20DO-0ea5e9?style=for-the-badge)](https://linux.do)
 
 [📖 这是什么](#-这是什么项目) ·
 [✨ 核心亮点](#-核心亮点) ·
@@ -16,7 +17,8 @@
 [🚀 安装与更新](#-安装更新与卸载) ·
 [🧭 使用指南](#-上手使用小贴士) ·
 [❓ 常见问题](#-常见问题) ·
-[🛠️ 技术与构建](#️-技术架构与开发者构建)
+[🛠️ 技术与构建](#️-技术架构与开发者构建) ·
+[🙏 致谢与社区](#-致谢与社区)
 
 </div>
 
@@ -205,3 +207,10 @@ python3 scripts/ci/package_module.py \
 - **自动发版**（[`.github/workflows/release.yml`](.github/workflows/release.yml)）：推送版本 Tag（如 `v0.3.0`）即自动校验 Tag ↔ `app/build.gradle.kts` ↔ `module/module.prop` 版本一致，完成全量构建并发布 GitHub Release（含 `-module.zip`、`-release.apk`、`-debug.apk` 与 `SHA256SUMS.txt`；带 `-` 后缀的 Tag 自动标记为 Pre-release）。
 
 </details>
+
+---
+
+## 🙏 致谢与社区
+
+- 本项目的用户态软件 VoWiFi 协议实现参考了开源项目 [**OpenVoWiFi**](https://github.com/GoodBoyboy666/OpenVoWiFi)（来自 LINUX DO 社区 [`@Alex_Fox`](https://linux.do/u/alexfox)），并在此基础上进行了补充与重构，特此致谢。
+- 本项目认可并支持 [**LINUX DO 社区**](https://linux.do) 的开源分享精神，感谢社区为开发者提供真诚的技术交流与分享平台，欢迎前往社区讨论使用体验与提出改进建议。
